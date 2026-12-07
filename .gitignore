@@ -1,0 +1,80 @@
+# Java / Maven
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Native build artifacts
+/build/
+/src/**/build/
+/tests/**/build/
+**/out/
+**/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.dmp
+*.core
+core.[0-9]*
+
+# Generated distributions (preserve directory marker)
+/packages/*
+!/packages/.gitkeep
+
+# IDE and editor files
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+*.swp
+*~
+
+# Logs, caches and local data
+*.log
+*.pid
+**/.cache/
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+/data/local/
+/data/dumps/
+
+# Secrets / local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local.properties
+*.local.json
+*.local.toml
+*.local.yaml
+*.local.yml
+*.jks
+*.p12
+*.pfx
+*.key
+*.pem
+*.keystore
+*.truststore
+/config/tls/private/
+/config/tls/generated/
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
