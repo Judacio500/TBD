@@ -1,6 +1,6 @@
 #include "ipc.h"
-#include <stdio.h>
-
+#include<stdio.h>
+#include<string.h>
 /* TODO: tu protocolo C. Recibe un frame completo (sin LF).
  * Valida e interpreta el contenido, conserva estado y decide si responder.
  * Puedes usar ipcSend cero, una o varias veces.
@@ -9,7 +9,41 @@
  * El eco es provisional y solo permite comprobar el canal. */
 static IPC_STATUS handleMessage(const char *message)
 {
-    return ipcSend(message); /* TODO: reemplazar por tu logica. */
+    char header[20];
+
+    char *headEnd = strchr(message,'|');
+    
+    if(headEnd == NULL)
+    {
+        char *excp = "No header provided";
+        return ipcSend(excp);
+    }
+
+    char *payload = headEnd+1;
+
+    if(*payload == '\0')
+    {
+        char *excp = "No payload provided";
+        return ipcSend(excp);
+    }
+
+    size_t lenght = headEnd - message;
+
+    if(lenght>sizeof(header))
+    {
+        char *excp = "Header is too long";
+        return ipcSend(excp);
+    }
+
+    if(lenght < 1)
+    {
+        char *excp = "No header provided";
+        return ipcSend(excp);
+    }
+    memcpy(header,message,lenght);
+    header[lenght] = '\0';
+
+    return ipcSend(payload);
 }
 
 int main(void)
@@ -30,7 +64,7 @@ int main(void)
         status = handleMessage(message);
         if (status != IPC_OK)
         {
-            fprintf(stderr, "[C] Error al procesar o transmitir\n");
+            fprintf(stderr, "[C] Error al procesar o transmitir\n");    
             return 1;
         }
     }

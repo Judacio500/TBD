@@ -11,7 +11,10 @@
 ## 1. Processes and Pipes
 
 - What is the difference between a process and a thread?
+    Threads are also known as lightweight processes because they share the same memory space and resources of a parent process, processes have their own program counter and memory.
 - Do Java and C share the same memory space in this laboratory?
+    They don't, C is technically a process generated and controlled by JVM, and ProcessBuilder method, so they are essentially different processes, that's why they need pipes to communicate, also if in this experiment C ran in a Thread provided by java then the answer would be yes
+
 - What does `ProcessBuilder` do?
 - What does the `Process` object represent?
 - What are `stdin`, `stdout`, and `stderr`?
