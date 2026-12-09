@@ -145,3 +145,102 @@
     -fx-padding: 15;
 }
 
+
+/* ESTILOS DE LA PANTALLA DE SALAS */
+
+/* fondo y bordes de la tabla */
+.tabla-salas
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 8;
+    -fx-border-color: #334155;
+    -fx-border-radius: 8;
+    -fx-padding: 5;
+}
+
+/* fondo del encabezado */
+.tabla-salas .column-header-background
+{
+    -fx-background-color: #334155;
+}
+
+/* encabezado de cada columna */
+.tabla-salas .column-header,
+.tabla-salas .filler
+{
+    -fx-background-color: #334155;
+    -fx-border-color: #475569;
+}
+
+/* texto de los encabezados */
+.tabla-salas .column-header .label
+{
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-padding: 10;
+}
+
+/* fondo de las filas */
+.tabla-salas .table-row-cell
+{
+    -fx-background-color: #1e293b;
+    -fx-border-color: transparent;
+}
+
+/* color alternado de las filas */
+.tabla-salas .table-row-cell:odd
+{
+    -fx-background-color: #253449;
+}
+
+/* texto de las celdas */
+.tabla-salas .table-cell
+{
+    -fx-text-fill: #cbd5e1;
+    -fx-alignment: CENTER;
+    -fx-border-color: transparent;
+    -fx-padding: 10;
+}
+
+/* fila seleccionada por el usuario */
+.tabla-salas .table-row-cell:selected
+{
+    -fx-background-color: #365fd1;
+}
+
+/* texto de la fila seleccionada */
+.tabla-salas .table-row-cell:selected .table-cell
+{
+    -fx-text-fill: #ffffff;
+}
+
+/* mensaje cuando no existen salas */
+.tabla-salas .placeholder .label
+{
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 16px;
+}
+
+/* barra de desplazamiento de las tablas y catalogo */
+.tabla-salas .scroll-bar,
+.scroll-catalogo .scroll-bar
+{
+    -fx-background-color: #1e293b;
+}
+
+/* control de la barra de desplazamiento */
+.tabla-salas .scroll-bar .thumb,
+.scroll-catalogo .scroll-bar .thumb
+{
+    -fx-background-color: #475569;
+    -fx-background-radius: 5;
+}
+
+/* separador de secciones */
+.separator .line
+{
+    -fx-border-color: #334155;
+    -fx-border-width: 1 0 0 0;
+}
+
+

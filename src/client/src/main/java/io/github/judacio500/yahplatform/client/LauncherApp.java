@@ -35,9 +35,9 @@ public class LauncherApp extends Application
 
         ventana.show();
     }
-
+    
     // carga y cambia las pantallas de la aplicacion
-    public static void mostrarVista(Stage ventana, String ruta)
+    public static <T> T mostrarVista(Stage ventana, String ruta)
         throws IOException
     {
         FXMLLoader cargador = new FXMLLoader(
@@ -64,6 +64,9 @@ public class LauncherApp extends Application
             // cambia el contenido de la ventana actual
             ventana.getScene().setRoot(raiz);
         }
+
+        // devuelve el controlador de la pantalla cargada
+        return cargador.getController();
     }
 
     // punto de entrada de la aplicacion

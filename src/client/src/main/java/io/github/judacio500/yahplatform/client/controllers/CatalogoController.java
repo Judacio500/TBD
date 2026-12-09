@@ -108,14 +108,31 @@ public class CatalogoController
         return tarjeta;
     }
 
-    // selecciona un videojuego del catalogo
+    
+    // abre la pantalla de salas del videojuego seleccionado
     private void seleccionarJuego(GameSummary juego)
     {
-        estadoConexion.setText(
-            "Juego seleccionado: " + juego.getName()
-            + " | Salas pendientes de conexion"
-        );
+        Stage ventana = (Stage)
+            estadoConexion.getScene().getWindow();
+
+        try
+        {
+            // carga la pantalla y obtiene su controlador
+            SalasController controlador = LauncherApp.mostrarVista(
+                ventana, "/views/salas.fxml"
+            );
+
+            // envia los datos del videojuego seleccionado
+            controlador.setJuego(juego);
+        }
+        catch(IOException e)
+        {
+            estadoConexion.setText(
+                "No se pudo cargar la pantalla de salas."
+            );
+        }
     }
+
 
     // solicita actualizar el catalogo
     @FXML
