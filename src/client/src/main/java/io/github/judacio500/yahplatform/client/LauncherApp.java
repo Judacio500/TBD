@@ -1,46 +1,69 @@
-
-
 package io.github.judacio500.yahplatform.client;
 
-import javafx.application.Application; // permite iniciar la aplicacion JavaFX
-import javafx.fxml.FXMLLoader; // permite cargar los archivos FXML
-import javafx.scene.Parent; // representa el contenedor raiz de la interfaz
-import javafx.scene.Scene; // contiene los elementos graficos
-import javafx.stage.Stage; // permite gestionar la ventana principal
+import javafx.application.Application;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.stage.Stage;
 
-import java.io.IOException; // permite manejar errores de entrada y salida
+import java.io.IOException;
 
 public class LauncherApp extends Application
 {
-    // inicia la ventana principal de la aplicacion
+    // inicia la aplicacion JavaFX
     @Override
     public void start(Stage ventana) throws IOException
     {
-        // carga el archivo que contiene el diseno del formulario
-        FXMLLoader cargador = new FXMLLoader(
-            getClass().getResource("/views/auth.fxml")
-        );
-
-        // obtiene el contenedor principal del archivo FXML
-        Parent raiz = cargador.load();
-
-        // crea la escena con sus dimensiones iniciales
-        Scene escena = new Scene(raiz, 900, 600);
-
-        // carga los estilos visuales definidos en CSS
-        escena.getStylesheets().add(
-            getClass().getResource("/css/estilos.css")
-                .toExternalForm()
-        );
-
-        // establece las propiedades de la ventana
         ventana.setTitle("YAH Platform");
-        ventana.setScene(escena);
+
         ventana.setMinWidth(500);
         ventana.setMinHeight(550);
 
-        // muestra la ventana en pantalla
+        // permite probar el catalogo sin autenticacion
+        boolean modoPrueba = "1".equals(
+            System.getenv("YAH_CATALOGO_PRUEBA")
+        );
+
+        if(modoPrueba)
+        {
+            mostrarVista(ventana, "/views/catalogo.fxml");
+        }
+        else
+        {
+            mostrarVista(ventana, "/views/auth.fxml");
+        }
+
         ventana.show();
+    }
+
+    // carga y cambia las pantallas de la aplicacion
+    public static void mostrarVista(Stage ventana, String ruta)
+        throws IOException
+    {
+        FXMLLoader cargador = new FXMLLoader(
+            LauncherApp.class.getResource(ruta)
+        );
+
+        Parent raiz = cargador.load();
+
+        // crea la escena si todavia no existe
+        if(ventana.getScene() == null)
+        {
+            Scene escena = new Scene(raiz, 900, 600);
+
+            escena.getStylesheets().add(
+                LauncherApp.class.getResource(
+                    "/css/estilos.css"
+                ).toExternalForm()
+            );
+
+            ventana.setScene(escena);
+        }
+        else
+        {
+            // cambia el contenido de la ventana actual
+            ventana.getScene().setRoot(raiz);
+        }
     }
 
     // punto de entrada de la aplicacion

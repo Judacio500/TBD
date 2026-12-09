@@ -74,3 +74,74 @@
     -fx-text-fill: #fbbf24;
     -fx-font-size: 12px;
 }
+
+
+/* ESTILOS DEL CATALOGO DE VIDEOJUEGOS */
+
+/* barra superior de la plataforma */
+.barra-superior
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 10;
+    -fx-padding: 15 20 15 20;
+}
+
+/* contenido principal del catalogo */
+.contenido-catalogo
+{
+    -fx-padding: 25 0 25 0;
+}
+
+/* panel de desplazamiento */
+.scroll-catalogo
+{
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+/* fondo interno del panel de desplazamiento */
+.scroll-catalogo > .viewport
+{
+    -fx-background-color: transparent;
+}
+
+/* tarjeta de cada videojuego */
+.tarjeta-juego
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 12;
+    -fx-border-color: #334155;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+}
+
+/* efecto al pasar el cursor por la tarjeta */
+.tarjeta-juego:hover
+{
+    -fx-border-color: #365fd1;
+    -fx-background-color: #253449;
+}
+
+/* nombre del videojuego */
+.nombre-juego
+{
+    -fx-font-size: 23px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+/* descripcion del videojuego */
+.descripcion-juego
+{
+    -fx-font-size: 14px;
+    -fx-text-fill: #cbd5e1;
+}
+
+/* barra inferior de la plataforma */
+.barra-inferior
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 10;
+    -fx-padding: 15;
+}
+
