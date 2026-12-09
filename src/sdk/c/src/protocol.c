@@ -1,14 +1,16 @@
 /*
  * 1. Decode   -> Parse and validate the envelope (PROVIDED).
- * 2. Dispatch -> Select a handler using the type (TODO).
- * 3. Execute  -> Validate the payload and update the runtime (TODO).
- * 4. Respond  -> Build the appropriate C01 response (TODO).
+ * 2. Dispatch -> Select a handler using the type.
+ * 3. Execute  -> Validate the payload and update the runtime.
+ * 4. Respond  -> Build the appropriate C01 response.
  * 5. Release  -> The caller frees the parsed envelope (PROVIDED).
  */
 #include "protocol.h"
+#include "serializer.h"
+#include "async.h"
+#include "game_adapter.h"
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
 
 static bool validId(const char *id)
 {
@@ -69,7 +71,7 @@ IPC_STATUS protocolSend(const char *type, const char *id, cJSON *payload)
     char *text = cJSON_PrintUnformatted(root);
     if (text)
     {
-        result = ipcSend(text);
+        result = asyncSend(text, strcmp(type, "snapshot") == 0);
         cJSON_free(text);
     }
 cleanup:
@@ -116,85 +118,60 @@ bool protocolReadInit(const SDK_MESSAGE *message, SDK_INIT *init, char **scene)
 
 SDK_FLOW protocolDispatch(SDK_RUNTIME *runtime, const SDK_MESSAGE *message)
 {
-    if (strcmp(message->type, "init") == 0)
+    if(strcmp(message->type, "init") == 0)
     {
-        /* CONCEPT: Initialization is only allowed once. */
-        if (runtime->loop)
+        if(runtime->loop)
         {
-            return protocolError(
-                message->id,
-                "INVALID_PAYLOAD",
-                "Runtime already initialized",
-                false
-            ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+            return protocolError(message->id, "INVALID_PAYLOAD", "Runtime already initialized", false)
+                == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
         }
-
         SDK_INIT init;
         char *scene = NULL;
-
-        /* Validate operation-specific parameters. */
-        if (!protocolReadInit(message, &init, &scene))
+        if(!protocolReadInit(message, &init, &scene))
         {
             free(scene);
-
-            return protocolError(
-                message->id,
-                "INVALID_PAYLOAD",
-                "Invalid initialization parameters",
-                false
-            ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+            return protocolError(message->id, "INVALID_PAYLOAD", "Invalid initialization parameters", false)
+                == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
         }
-
-        /* CONCEPT: The scene is temporarily owned
-         * by the dispatcher, not by the runtime.
-         */
         bool started = runtimeStart(runtime, &init);
-
         free(scene);
-
-        if (!started)
+        if(!started)
         {
-            protocolError(
-                message->id,
-                "ENGINE_FAILED",
-                "Could not initialize the simulation",
-                true
-            );
-
+            protocolError(message->id, "ENGINE_FAILED", "Could not initialize the simulation", true);
             return SDK_STOP_ERROR;
         }
-
-        fprintf(stderr, "[SDK] Runtime initialized\n");
-
-        /* The ready response will be added
-         * after implementing the serializer.
-         */
-
-        return SDK_CONTINUE;
-    }
-    else if (strcmp(message->type, "shutdown") == 0)
-    {
-        if (message->payload->child != NULL)
+        cJSON *snapshot = serializerSnapshot(runtime);
+        cJSON *payload = cJSON_CreateObject();
+        if(!snapshot || !payload || !cJSON_AddItemToObject(payload, "snapshot", snapshot))
         {
-            return protocolError(
-                message->id,
-                "INVALID_PAYLOAD",
-                "Shutdown payload must be empty",
-                false
-            ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+            cJSON_Delete(snapshot);
+            cJSON_Delete(payload);
+            protocolError(message->id, "ENGINE_FAILED", "Could not serialize initial snapshot", true);
+            return SDK_STOP_ERROR;
         }
-
-        return protocolSend(
-            "bye",
-            message->id,
-            cJSON_CreateObject()
-        ) == IPC_OK ? SDK_STOP_OK : SDK_STOP_ERROR;
+        return protocolSend("ready", message->id, payload) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
     }
-
-    return protocolError(
-        message->id,
-        "UNKNOWN_TYPE",
-        "Unsupported operation",
-        false
-    ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+    else if(strcmp(message->type, "shutdown") == 0)
+    {
+        if(message->payload->child != NULL)
+        {
+            return protocolError(message->id, "INVALID_PAYLOAD", "Shutdown payload must be empty", false)
+                == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+        }
+        return protocolSend("bye", message->id, cJSON_CreateObject()) == IPC_OK ? SDK_STOP_OK : SDK_STOP_ERROR;
+    }
+    else if(strcmp(message->type, "player_join") == 0)
+    {
+        return gameJoin(runtime, message);
+    }
+    else if(strcmp(message->type, "player_leave") == 0)
+    {
+        return gameLeave(runtime, message);
+    }
+    else if(strcmp(message->type, "input") == 0)
+    {
+        return gameInput(runtime, message);
+    }
+    return protocolError(message->id, "UNKNOWN_TYPE", "Unsupported operation", false)
+        == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
 }
