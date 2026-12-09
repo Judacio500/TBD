@@ -1,126 +1,50 @@
-/* 1. Join -> Bind a UUID to a server-owned entity cloned from player.
- * 2. Input -> Validate state controls, sequence and membership.
- * 3. Step -> Queue velocity changes; YAHAIRA applies them at the boundary.
- * 4. Leave -> Remove the entity; acknowledge only after a successful step.
- * Demo only: move_x/move_y in [-1,1], speed 2, up to 16 players.
+/* SDK boundary: validate common fields, delegate game policy, execute a step,
+ * and acknowledge only after the operation has been applied. No game rules.
  */
 #include "game_adapter.h"
 #include "serializer.h"
-#include "async.h"
-#include <math.h>
 #include <string.h>
-#define MAX_PLAYERS 16
-#define INPUT_TIMEOUT UINT64_C(500000000)
-typedef struct
-{
-    char id[37];
-    uint32_t entity;
-    uint64_t seq, lastInput;
-    float x, y;
-    bool hasSeq;
-} PLAYER;
-static PLAYER players[MAX_PLAYERS];
-static YAH_DICT *playerTemplate;
-static PLAYER *findPlayer(const char *id)
-{
-    for(int i = 0; i < MAX_PLAYERS; i++)
-    {
-        if(players[i].id[0] && !strcmp(players[i].id, id))
-        {
-            return &players[i];
-        }
-    }
-    return NULL;
-}
+
+#define MAX_SEQ UINT64_C(9007199254740991)
+static bool overSent;
+
 static SDK_FLOW reject(const SDK_MESSAGE *m, const char *text)
 {
     return protocolError(m->id, "INVALID_PAYLOAD", text, false) == IPC_OK
         ? SDK_CONTINUE : SDK_STOP_ERROR;
 }
-static SDK_FLOW engineFailure(const SDK_MESSAGE *m)
+
+static SDK_FLOW failure(const SDK_MESSAGE *m)
 {
     protocolError(m->id, "ENGINE_FAILED", "Game operation failed", true);
     return SDK_STOP_ERROR;
 }
-static uint32_t entityHash(const char *id)
+
+static bool readPlayer(const SDK_RUNTIME *runtime, const SDK_MESSAGE *m, const char **id)
 {
-    char name[44] = "player_";
-    for(int i = 0; i < 36; i++)
-    {
-        name[7 + i] = id[i] == '-' ? '_' : id[i];
-    }
-    return yahHashString(name);
+    return runtime->loop && jsonGetString(m->payload, "player_id", id) && jsonIsUuid(*id);
 }
-static bool readPlayer(const SDK_MESSAGE *m, const char **id)
-{
-    return jsonGetString(m->payload, "player_id", id) && jsonIsUuid(*id);
-}
+
 bool gameStep(SDK_RUNTIME *runtime)
 {
-    uint64_t now = sdkNowNs();
-    for(int i = 0; i < MAX_PLAYERS; i++)
-    {
-        PLAYER *p = &players[i];
-        if(!p->id[0])
-        {
-            continue;
-        }
-        if(!p->hasSeq || now - p->lastInput >= INPUT_TIMEOUT)
-        {
-            p->x = p->y = 0;
-        }
-        if(yahGameLoopQueueFloat(runtime->loop, p->entity, yahHashString("vx"), 2 * p->x) ||
-           yahGameLoopQueueFloat(runtime->loop, p->entity, yahHashString("vy"), 2 * p->y))
-        {
-            return false;
-        }
-    }
-    return runtimeStep(runtime);
+    return gameBeforeStep(runtime) && runtimeStep(runtime) && gameAfterStep(runtime);
 }
+
 SDK_FLOW gameJoin(SDK_RUNTIME *runtime, const SDK_MESSAGE *m)
 {
     const char *id;
-    if(!runtime->loop || !readPlayer(m, &id) || findPlayer(id))
+    if(!readPlayer(runtime, m, &id))
     {
-        return reject(m, "Invalid or duplicate player");
+        return reject(m, "Invalid player or inactive room");
     }
-    PLAYER *p = NULL;
-    for(int i = 0; i < MAX_PLAYERS; i++)
+    GAME_RESULT result = gameOnJoin(runtime, id);
+    if(result == GAME_REJECT)
     {
-        if(!players[i].id[0])
-        {
-            p = &players[i];
-            break;
-        }
+        return reject(m, "Join rejected by game");
     }
-    uint32_t hash = entityHash(id);
-    if(!p || yahDictHas(runtime->loop->currentWorld, hash))
+    if(result != GAME_ACCEPT || !gameStep(runtime))
     {
-        return reject(m, "No slot or entity hash collision");
-    }
-    if(!playerTemplate)
-    {
-        YAH_DICT *source = yahWorldGetEntity(runtime->loop->currentWorld, "player");
-        if(!source || !yahDictGetFloat(source, yahHashString("x")) ||
-           !yahDictGetFloat(source, yahHashString("y")))
-        {
-            return reject(m, "Demo requires a player template with float x/y");
-        }
-        playerTemplate = yahCloneDict(source);
-        if(!playerTemplate || yahGameLoopQueueDestroy(runtime->loop, yahHashString("player")))
-        {
-            return engineFailure(m);
-        }
-    }
-    if(yahGameLoopQueueSpawn(runtime->loop, hash, playerTemplate))
-    {
-        return engineFailure(m);
-    }
-    *p = (PLAYER){.entity = hash};
-    memcpy(p->id, id, 37);
-    if(!gameStep(runtime))
-    {
-        return engineFailure(m);
+        return failure(m);
     }
     runtime->seq++;
     cJSON *payload = cJSON_CreateObject();
@@ -130,73 +54,128 @@ SDK_FLOW gameJoin(SDK_RUNTIME *runtime, const SDK_MESSAGE *m)
     {
         cJSON_Delete(snapshot);
         cJSON_Delete(payload);
-        return engineFailure(m);
+        return failure(m);
     }
     return protocolSend("player_joined", m->id, payload) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
 }
+
 SDK_FLOW gameLeave(SDK_RUNTIME *runtime, const SDK_MESSAGE *m)
 {
     const char *id;
-    if(!runtime->loop || !readPlayer(m, &id))
+    if(!readPlayer(runtime, m, &id))
     {
-        return reject(m, "Invalid player");
+        return reject(m, "Invalid player or inactive room");
     }
-    PLAYER *p = findPlayer(id);
-    if(!p)
+    GAME_RESULT result = gameOnLeave(runtime, id);
+    if(result == GAME_REJECT)
     {
-        return reject(m, "Unknown player");
+        return reject(m, "Leave rejected by game");
     }
-    if(yahGameLoopQueueDestroy(runtime->loop, p->entity))
+    if(result != GAME_ACCEPT || !gameStep(runtime))
     {
-        return engineFailure(m);
-    }
-    *p = (PLAYER){0};
-    if(!gameStep(runtime))
-    {
-        return engineFailure(m);
+        return failure(m);
     }
     cJSON *payload = cJSON_CreateObject();
     if(!payload || !cJSON_AddStringToObject(payload, "player_id", id))
     {
         cJSON_Delete(payload);
-        return engineFailure(m);
+        return failure(m);
     }
     return protocolSend("player_left", m->id, payload) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
 }
+
 SDK_FLOW gameInput(SDK_RUNTIME *runtime, const SDK_MESSAGE *m)
 {
     const char *id, *mode;
     uint64_t seq;
     const cJSON *controls = jsonGetObject(m->payload, "controls");
-    if(!runtime->loop || !readPlayer(m, &id) ||
-       !jsonGetSeq(m->payload, "input_seq", &seq) ||
-       !jsonGetString(m->payload, "mode", &mode) || strcmp(mode, "state") || !controls)
+    if(!readPlayer(runtime, m, &id) || !jsonGetSeq(m->payload, "input_seq", &seq) ||
+       !jsonGetString(m->payload, "mode", &mode) || !controls ||
+       (strcmp(mode, "state") && strcmp(mode, "event")))
     {
-        return reject(m, "Unsupported or invalid demo input");
+        return reject(m, "Invalid input envelope");
     }
-    PLAYER *p = findPlayer(id);
-    const cJSON *x = cJSON_GetObjectItemCaseSensitive(controls, "move_x");
-    const cJSON *y = cJSON_GetObjectItemCaseSensitive(controls, "move_y");
-    if(!p || !cJSON_IsNumber(x) || !cJSON_IsNumber(y) ||
-       !isfinite(x->valuedouble) || !isfinite(y->valuedouble) ||
-       fabs(x->valuedouble) > 1 || fabs(y->valuedouble) > 1)
+    GAME_RESULT result = gameOnInput(runtime, id, seq,
+        !strcmp(mode, "state") ? GAME_INPUT_STATE : GAME_INPUT_EVENT, controls);
+    if(result == GAME_ACCEPT)
     {
-        return reject(m, "Invalid player or movement controls");
+        return SDK_CONTINUE;
     }
-    if(p->hasSeq && seq <= p->seq)
+    if(result == GAME_REJECT)
     {
-        return SDK_CONTINUE; /* Replaced state, not a reliable event. */
+        return reject(m, "Input rejected by game");
     }
-    p->seq = seq;
-    p->hasSeq = true;
-    p->lastInput = sdkNowNs();
-    p->x = (float)x->valuedouble;
-    p->y = (float)y->valuedouble;
-    return SDK_CONTINUE;
+    return failure(m);
 }
+
+bool gameEmitEvent(const SDK_RUNTIME *runtime, const char *eventId,
+                   const char *name, cJSON *data, bool isPublic)
+{
+    cJSON *payload = cJSON_CreateObject();
+    if(!runtime || !runtime->loop || runtime->tick > MAX_SEQ ||
+       !eventId || !jsonIsUuid(eventId) || !name || !*name || !cJSON_IsObject(data) ||
+       !payload || !cJSON_AddStringToObject(payload, "event_id", eventId) ||
+       !cJSON_AddNumberToObject(payload, "tick", (double)runtime->tick) ||
+       !cJSON_AddStringToObject(payload, "name", name) ||
+       !cJSON_AddBoolToObject(payload, "public", isPublic) ||
+       !cJSON_AddItemToObject(payload, "data", data))
+    {
+        cJSON_Delete(data);
+        cJSON_Delete(payload);
+        return false;
+    }
+    return protocolSend("game_event", NULL, payload) == IPC_OK;
+}
+
+static bool validResults(const cJSON *results)
+{
+    if(!cJSON_IsArray(results))
+    {
+        return false;
+    }
+    for(const cJSON *item = results->child; item; item = item->next)
+    {
+        const char *id;
+        int score;
+        if(!cJSON_IsObject(item) || !jsonGetString(item, "player_id", &id) ||
+           !jsonIsUuid(id) || !jsonGetInt(item, "score", &score))
+        {
+            return false;
+        }
+        for(const cJSON *previous = results->child; previous != item; previous = previous->next)
+        {
+            const char *previousId;
+            if(!jsonGetString(previous, "player_id", &previousId) || !strcmp(id, previousId))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool gameEmitOver(const SDK_RUNTIME *runtime, cJSON *results)
+{
+    cJSON *payload = cJSON_CreateObject();
+    if(overSent || !runtime || !runtime->loop || runtime->tick > MAX_SEQ ||
+       !validResults(results) || !payload ||
+       !cJSON_AddNumberToObject(payload, "tick", (double)runtime->tick) ||
+       !cJSON_AddItemToObject(payload, "results", results))
+    {
+        cJSON_Delete(results);
+        cJSON_Delete(payload);
+        return false;
+    }
+    if(protocolSend("game_over", NULL, payload) != IPC_OK)
+    {
+        return false;
+    }
+    overSent = true;
+    return true;
+}
+
 void gameDestroy(void)
 {
-    yahFreeDict(playerTemplate);
-    playerTemplate = NULL;
-    memset(players, 0, sizeof(players));
+    gameOnDestroy();
+    overSent = false;
 }

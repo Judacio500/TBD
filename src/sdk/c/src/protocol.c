@@ -140,6 +140,11 @@ SDK_FLOW protocolDispatch(SDK_RUNTIME *runtime, const SDK_MESSAGE *message)
             protocolError(message->id, "ENGINE_FAILED", "Could not initialize the simulation", true);
             return SDK_STOP_ERROR;
         }
+        if(!gameOnStart(runtime, message->payload))
+        {
+            protocolError(message->id, "ENGINE_FAILED", "Game initialization failed", true);
+            return SDK_STOP_ERROR;
+        }
         cJSON *snapshot = serializerSnapshot(runtime);
         cJSON *payload = cJSON_CreateObject();
         if(!snapshot || !payload || !cJSON_AddItemToObject(payload, "snapshot", snapshot))

@@ -6,6 +6,7 @@
  * 5. Release  -> Free the cloned world; return an owned cJSON tree.
  */
 #include "serializer.h"
+#include "game_adapter.h"
 #include <math.h>
 #include <limits.h>
 
@@ -178,6 +179,11 @@ cJSON *serializerSnapshot(const SDK_RUNTIME *runtime)
     YAH_DICT *world = yahGameLoopSnapshot(runtime->loop);
     if(!world)
     {
+        return NULL;
+    }
+    if(!gameProjectWorld(runtime, world))
+    {
+        yahFreeDict(world);
         return NULL;
     }
     cJSON *typedWorld = serializerWorld(world);
