@@ -1,0 +1,17 @@
+# configuracion visual del panel administrativo
+[theme]
+base = "dark"
+primaryColor = "#365fd1"
+backgroundColor = "#111827"
+secondaryBackgroundColor = "#1e293b"
+textColor = "#ffffff"
+font = "sans serif"
+
+# configuracion del servidor local de Streamlit
+[server]
+address = "127.0.0.1"
+port = 8501
+
+# configuracion de privacidad
+[browser]
+gatherUsageStats = false
