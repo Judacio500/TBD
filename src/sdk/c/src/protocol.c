@@ -8,6 +8,7 @@
 #include "protocol.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 static bool validId(const char *id)
 {
@@ -115,22 +116,85 @@ bool protocolReadInit(const SDK_MESSAGE *message, SDK_INIT *init, char **scene)
 
 SDK_FLOW protocolDispatch(SDK_RUNTIME *runtime, const SDK_MESSAGE *message)
 {
-    /* TODO 6: Dispatch "init" and "shutdown" with strcmp().
-     * For init: reject a second initialization; extract SDK_INIT via
-     * protocolReadInit(); call runtimeStart(); always free the owned scene copy.
-     * Use INVALID_PAYLOAD for invalid parameters, ENGINE_FAILED for engine failure.
-     * Never claim ready until the typed initial snapshot can be generated.
-     * For this block, log successful initialization to stderr only; the next
-     * block adds the actual ready response. Do not connect Java yet.
-     *
-     * For shutdown: respond using protocolSend("bye", message->id,
-     * cJSON_CreateObject()); then return SDK_STOP_OK on success.
-     * main owns final cleanup. If sending fails, return SDK_STOP_ERROR.
-     *
-     * Application-level failures should normally return SDK_CONTINUE if the
-     * error response was sent successfully. A write failure ends the process.
-     */
-    (void)runtime; /* Remove once you use runtime. */
-    return protocolError(message->id, "UNKNOWN_TYPE", "No handler installed", false) == IPC_OK
-        ? SDK_CONTINUE : SDK_STOP_ERROR;
+    if (strcmp(message->type, "init") == 0)
+    {
+        /* CONCEPT: Initialization is only allowed once. */
+        if (runtime->loop)
+        {
+            return protocolError(
+                message->id,
+                "INVALID_PAYLOAD",
+                "Runtime already initialized",
+                false
+            ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+        }
+
+        SDK_INIT init;
+        char *scene = NULL;
+
+        /* Validate operation-specific parameters. */
+        if (!protocolReadInit(message, &init, &scene))
+        {
+            free(scene);
+
+            return protocolError(
+                message->id,
+                "INVALID_PAYLOAD",
+                "Invalid initialization parameters",
+                false
+            ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+        }
+
+        /* CONCEPT: The scene is temporarily owned
+         * by the dispatcher, not by the runtime.
+         */
+        bool started = runtimeStart(runtime, &init);
+
+        free(scene);
+
+        if (!started)
+        {
+            protocolError(
+                message->id,
+                "ENGINE_FAILED",
+                "Could not initialize the simulation",
+                true
+            );
+
+            return SDK_STOP_ERROR;
+        }
+
+        fprintf(stderr, "[SDK] Runtime initialized\n");
+
+        /* The ready response will be added
+         * after implementing the serializer.
+         */
+
+        return SDK_CONTINUE;
+    }
+    else if (strcmp(message->type, "shutdown") == 0)
+    {
+        if (message->payload->child != NULL)
+        {
+            return protocolError(
+                message->id,
+                "INVALID_PAYLOAD",
+                "Shutdown payload must be empty",
+                false
+            ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
+        }
+
+        return protocolSend(
+            "bye",
+            message->id,
+            cJSON_CreateObject()
+        ) == IPC_OK ? SDK_STOP_OK : SDK_STOP_ERROR;
+    }
+
+    return protocolError(
+        message->id,
+        "UNKNOWN_TYPE",
+        "Unsupported operation",
+        false
+    ) == IPC_OK ? SDK_CONTINUE : SDK_STOP_ERROR;
 }
