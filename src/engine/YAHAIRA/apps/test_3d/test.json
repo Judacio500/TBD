@@ -1,0 +1,46 @@
+{
+    "world_action": "camera_follow",
+    "paused": false,
+    "camera": {
+        "x": 0, "y": 0.75, "z": 5,
+        "projection": "perspective", "fov": 65, "near": 0.1, "far": 60,
+        "yaw": 0, "pitch": 0
+    },
+    "player": {
+        "x": 0, "y": 0, "z": 5, "vx": 0, "vy": 0, "vz": 0,
+        "width": 0.7, "height": 1.5, "depth": 0.7,
+        "collider": "aabb3d", "body": "dynamic", "action": "move_3d",
+        "collision_layer": 1, "collision_mask": 6, "visible": false
+    },
+    "floor": {
+        "x": 0, "y": -1, "z": 0, "width": 14, "height": 0.5, "depth": 16,
+        "collider": "aabb3d", "collision_layer": 2,
+        "render_type": "cube", "color": [0.25, 0.3, 0.4, 1]
+    },
+    "block": {
+        "x": 0, "y": 0, "z": 0, "size": 2,
+        "collider": "aabb3d", "collision_layer": 2,
+        "render_type": "cube", "color": [0.9, 0.35, 0.15, 1]
+    },
+    "left": {
+        "x": -3, "y": 0, "z": -3, "size": 2,
+        "collider": "aabb3d", "collision_layer": 2,
+        "render_type": "cube", "color": [0.2, 0.8, 0.5, 1]
+    },
+    "right": {
+        "x": 3, "y": 0, "z": -3, "size": 2,
+        "collider": "aabb3d", "collision_layer": 2,
+        "render_type": "cube", "color": [0.2, 0.55, 0.9, 1]
+    },
+    "pickup": {
+        "x": 2, "y": 0, "z": 2, "size": 0.6,
+        "collider": "aabb3d", "trigger": true, "collision_layer": 4, "collision_mask": 1,
+        "on_enter": "collect", "action": "rotate_3d", "yaw": 0, "yaw_speed": 90,
+        "render_type": "cube", "color": [1, 0.85, 0.2, 1]
+    },
+    "triangle": {
+        "x": 0, "y": 2.5, "z": -2,
+        "render_type": "mesh_3d", "color": [0.8, 0.3, 1, 1],
+        "vertices": [[-1, -1, 0, 1], [1, -1, 0, 1], [0, 1, 0, 1]]
+    }
+}

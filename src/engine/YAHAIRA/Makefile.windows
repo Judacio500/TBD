@@ -1,0 +1,45 @@
+# GNU Make + native MinGW-w64 GCC (MSYS2 UCRT64 or MinGW64 shell).
+CC = gcc
+CFLAGS ?= -O2
+CPPFLAGS += -Isrc
+CFLAGS += -std=c11 -Wall -Wextra
+CORE := src/api/core/yah_hash.c src/api/core/yah_types.c src/api/io/yah_json.c src/api/ecs/yah_vtable.c src/api/gameloop/gameloop.c src/api/actions/yah_actions.c src/api/physics/yah_physics.c src/api/game/yah_game.c
+GL := src/graphics/renderer/yah_renderer_gl.c
+HEADERS := $(wildcard src/*.h src/api/*/*.h src/graphics/*/*.h)
+.PHONY: all test run gl demo demo3d bench clean
+all: build/yah.dll build/test_1.exe
+build:
+	mkdir -p "$@"
+build/yah.dll: $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -shared $(CORE) $(LDFLAGS) -Wl,--export-all-symbols -lm -o "$@"
+build/test_1.exe: apps/test_1/test_1.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+build/test_core.exe: tests/test_core.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+build/test_renderer.exe: tests/test_renderer.c $(CORE) $(GL) $(HEADERS) tests/mock/GL/gl.h | build
+	$(CC) -DYAH_TEST_GL -Itests/mock $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(GL) $(LDFLAGS) -lm -o "$@"
+build/test_mvp.exe: tests/test_mvp.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+test: build/test_core.exe build/test_renderer.exe build/test_mvp.exe
+	./build/test_core.exe
+	./build/test_renderer.exe
+	./build/test_mvp.exe
+run: build/test_1.exe
+	./build/test_1.exe apps/test_1/test.json
+gl: build/yah_gl.dll
+build/yah_gl.dll: $(CORE) $(GL) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -shared $(CORE) $(GL) $(LDFLAGS) -Wl,--export-all-symbols -lopengl32 -lm -o "$@"
+build/test_1_gl.exe: apps/test_1/test_1.c $(CORE) $(GL) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DYAH_OPENGL_DEMO $< $(CORE) $(GL) $(LDFLAGS) -lfreeglut -lopengl32 -lm -o "$@"
+demo: build/test_1_gl.exe
+	./build/test_1_gl.exe
+build/test_3d.exe: apps/test_3d/test_3d.c $(CORE) $(GL) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(GL) $(LDFLAGS) -lfreeglut -lopengl32 -lm -o "$@"
+demo3d: build/test_3d.exe
+	./build/test_3d.exe
+build/bench_dict.exe: tests/bench_dict.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+bench: build/bench_dict.exe
+	./build/bench_dict.exe
+clean:
+	rm -rf build
