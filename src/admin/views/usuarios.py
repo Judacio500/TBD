@@ -1,11 +1,89 @@
 import streamlit as st
+import psycopg
+
+from database.config import PostgreSQLConfig
+from services import usuarios as servicio
 
 
-# muestra el formulario para registrar usuarios
-def crear_usuario():
+# permite consultar los usuarios registrados
+def consultar_usuarios(disponible):
+
+    st.subheader("Usuarios registrados")
+
+    with st.form("formulario_consultar_usuarios"):
+
+        columna1, columna2 = st.columns(2)
+
+        with columna1:
+            nombre = st.text_input(
+                "Buscar por nombre de usuario"
+            )
+
+        with columna2:
+            estado = st.selectbox(
+                "Estado",
+                ["Todos", "Activos", "Inactivos"]
+            )
+
+        buscar = st.form_submit_button(
+            "Buscar usuarios",
+            disabled=not disponible
+        )
+
+    if buscar:
+
+        try:
+
+            usuarios = servicio.listar_usuarios(
+                nombre,
+                estado
+            )
+
+            if usuarios:
+
+                # convierte los UUID a texto para mostrar la tabla
+                registros = [
+                    {
+                        "user_id": str(usuario["user_id"]),
+                        "username": usuario["username"],
+                        "role": usuario["role"],
+                        "active": usuario["active"],
+                        "created_at": usuario["created_at"]
+                    }
+                    for usuario in usuarios
+                ]
+
+                st.dataframe(
+                    registros,
+                    hide_index=True
+                )
+
+                st.caption(
+                    f"Usuarios encontrados: {len(registros)}"
+                )
+
+            else:
+
+                st.info("No se encontraron usuarios.")
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible consultar los usuarios.")
+
+
+# permite registrar un nuevo usuario
+def crear_usuario(disponible):
+
     st.subheader("Crear usuario")
 
-    with st.form("formulario_crear_usuario"):
+    with st.form(
+        "formulario_crear_usuario",
+        clear_on_submit=True
+    ):
 
         nombre = st.text_input(
             "Nombre de usuario",
@@ -13,9 +91,17 @@ def crear_usuario():
         )
 
         contrasena = st.text_input(
-            "Contraseña",
+            "Contrasena",
             type="password",
-            max_chars=128
+            max_chars=128,
+            disabled=not disponible
+        )
+
+        confirmacion = st.text_input(
+            "Confirmar contrasena",
+            type="password",
+            max_chars=128,
+            disabled=not disponible
         )
 
         rol = st.selectbox(
@@ -28,110 +114,214 @@ def crear_usuario():
             value=True
         )
 
-        st.form_submit_button(
+        registrar = st.form_submit_button(
             "Registrar usuario",
-            disabled=True
+            disabled=not disponible
         )
 
-    st.caption("Registro pendiente de conexión con PostgreSQL.")
+    if registrar:
+
+        if contrasena != confirmacion:
+
+            st.error("Las contrasenas no coinciden.")
+
+            return
+
+        try:
+
+            identificador = servicio.crear_usuario(
+                nombre,
+                contrasena,
+                rol,
+                activo
+            )
+
+            st.success("Usuario registrado correctamente.")
+
+            st.write("Identificador del usuario:")
+
+            st.code(identificador)
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible registrar el usuario.")
 
 
-# permite consultar los usuarios registrados
-def consultar_usuarios():
-    st.subheader("Usuarios registrados")
+# permite modificar un usuario existente
+def modificar_usuario(disponible):
 
-    columna1, columna2 = st.columns(2)
-
-    with columna1:
-        st.text_input("Buscar por nombre de usuario")
-
-    with columna2:
-        st.selectbox(
-            "Estado",
-            ["Todos", "Activos", "Inactivos"]
-        )
-
-    st.button(
-        "Buscar usuarios",
-        disabled=True
-    )
-
-    st.info("No se han consultado los usuarios de PostgreSQL.")
-
-
-# permite modificar los datos de un usuario
-def modificar_usuario():
     st.subheader("Modificar usuario")
+
+    st.caption(
+        "Consulta primero los datos actuales del usuario. "
+        "Todos los campos del formulario reemplazaran "
+        "los valores anteriores."
+    )
 
     with st.form("formulario_modificar_usuario"):
 
-        st.text_input("Identificador del usuario")
+        identificador = st.text_input(
+            "Identificador del usuario"
+        )
 
-        st.text_input(
+        nombre = st.text_input(
             "Nuevo nombre de usuario",
             max_chars=32
         )
 
-        st.selectbox(
+        rol = st.selectbox(
             "Nuevo rol",
             ["player", "admin"]
         )
 
-        st.checkbox(
+        activo = st.checkbox(
             "Usuario activo",
             value=True
         )
 
-        st.form_submit_button(
+        modificar = st.form_submit_button(
             "Guardar cambios",
-            disabled=True
+            disabled=not disponible
         )
 
-    st.caption("Modificación pendiente de conexión con PostgreSQL.")
+    if modificar:
+
+        try:
+
+            resultado = servicio.modificar_usuario(
+                identificador,
+                nombre,
+                rol,
+                activo
+            )
+
+            if resultado:
+
+                st.success("Usuario modificado correctamente.")
+
+            else:
+
+                st.warning("El usuario no existe.")
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible modificar el usuario.")
 
 
-# permite inactivar o eliminar usuarios
-def eliminar_usuario():
+# permite eliminar o inactivar un usuario
+def eliminar_usuario(disponible):
+
     st.subheader("Eliminar o inactivar usuario")
 
     st.warning(
-        "Los usuarios con partidas o registros asociados "
-        "deberán inactivarse en lugar de eliminarse."
+        "Los usuarios con registros asociados "
+        "deben inactivarse en lugar de eliminarse."
     )
 
     with st.form("formulario_eliminar_usuario"):
 
-        st.text_input("Identificador del usuario")
-
-        st.radio(
-            "Operación",
-            ["Inactivar usuario", "Eliminar usuario"]
+        identificador = st.text_input(
+            "Identificador del usuario"
         )
 
-        st.checkbox("Confirmar operación")
+        operacion = st.radio(
+            "Operacion",
+            [
+                "Inactivar usuario",
+                "Eliminar usuario"
+            ]
+        )
 
-        st.form_submit_button(
+        confirmar = st.checkbox("Confirmar operacion")
+
+        ejecutar = st.form_submit_button(
             "Confirmar",
-            disabled=True
+            disabled=not disponible
         )
 
+    if ejecutar:
 
-# muestra la interfaz de administracion de usuarios
+        if not confirmar:
+
+            st.warning("Debes confirmar la operacion.")
+
+            return
+
+        try:
+
+            if operacion == "Inactivar usuario":
+
+                resultado = servicio.inactivar_usuario(
+                    identificador
+                )
+
+                if resultado:
+
+                    st.success("Usuario inactivado correctamente.")
+
+                else:
+
+                    st.warning("El usuario no existe.")
+
+            else:
+
+                resultado = servicio.eliminar_usuario(
+                    identificador
+                )
+
+                if resultado:
+
+                    st.success("Usuario eliminado correctamente.")
+
+                else:
+
+                    st.warning("El usuario no existe.")
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible realizar la operacion.")
+
+
+# muestra la interfaz principal de usuarios
 def mostrar_usuarios():
-    st.title("Administración de usuarios")
+
+    st.title("Administracion de usuarios")
 
     st.caption(
-        "Gestión de usuarios y roles de YAH Platform"
+        "Gestion de usuarios y roles de YAH Platform"
     )
 
-    st.warning(
-        "Modo de desarrollo: conexión con PostgreSQL pendiente. "
-        "No introduzcas credenciales reales."
-    )
+    # comprueba si existen los datos de configuracion
+    disponible = PostgreSQLConfig.esta_configurado()
+
+    if not disponible:
+
+        st.warning(
+            "Configuracion de PostgreSQL pendiente. "
+            "Las operaciones CRUD estan deshabilitadas."
+        )
+
+    else:
+
+        st.info(
+            "Configuracion disponible. Las operaciones "
+            "se ejecutaran sobre PostgreSQL."
+        )
 
     st.divider()
 
-    # pestañas correspondientes a las operaciones CRUD
     consultar, crear, modificar, eliminar = st.tabs(
         [
             "Consultar",
@@ -142,13 +332,13 @@ def mostrar_usuarios():
     )
 
     with consultar:
-        consultar_usuarios()
+        consultar_usuarios(disponible)
 
     with crear:
-        crear_usuario()
+        crear_usuario(disponible)
 
     with modificar:
-        modificar_usuario()
+        modificar_usuario(disponible)
 
     with eliminar:
-        eliminar_usuario()
+        eliminar_usuario(disponible)

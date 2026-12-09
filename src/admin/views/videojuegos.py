@@ -1,114 +1,291 @@
 import streamlit as st
+import psycopg
+
+from database.config import PostgreSQLConfig
+from services import videojuegos as servicio
 
 
 # permite consultar los videojuegos registrados
-def consultar_videojuegos():
+def consultar_videojuegos(disponible):
+
     st.subheader("Videojuegos registrados")
 
-    columna1, columna2 = st.columns(2)
+    with st.form("formulario_consultar_videojuegos"):
 
-    with columna1:
-        st.text_input("Buscar por nombre del videojuego")
+        columna1, columna2 = st.columns(2)
 
-    with columna2:
-        st.selectbox(
-            "Estado",
-            ["Todos", "Activos", "Inactivos"]
+        with columna1:
+            nombre = st.text_input(
+                "Buscar por nombre del videojuego"
+            )
+
+        with columna2:
+            estado = st.selectbox(
+                "Estado",
+                ["Todos", "Activos", "Inactivos"]
+            )
+
+        buscar = st.form_submit_button(
+            "Buscar videojuegos",
+            disabled=not disponible
         )
 
-    st.button(
-        "Buscar videojuegos",
-        disabled=True
-    )
+    if buscar:
 
-    st.info("No se han consultado los videojuegos de PostgreSQL.")
+        try:
+
+            videojuegos = servicio.listar_videojuegos(
+                nombre,
+                estado
+            )
+
+            if videojuegos:
+
+                registros = [
+                    {
+                        "game_id": str(juego["game_id"]),
+                        "name": juego["name"],
+                        "description": juego["description"],
+                        "active": juego["active"],
+                        "created_at": juego["created_at"]
+                    }
+                    for juego in videojuegos
+                ]
+
+                st.dataframe(
+                    registros,
+                    hide_index=True
+                )
+
+                st.caption(
+                    f"Videojuegos encontrados: {len(registros)}"
+                )
+
+            else:
+
+                st.info("No se encontraron videojuegos.")
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible consultar los videojuegos.")
 
 
-# muestra el formulario para crear videojuegos
-def crear_videojuego():
+# permite registrar un nuevo videojuego
+def crear_videojuego(disponible):
+
     st.subheader("Registrar videojuego")
 
-    with st.form("formulario_crear_videojuego"):
+    with st.form(
+        "formulario_crear_videojuego",
+        clear_on_submit=True
+    ):
 
-        st.text_input("Nombre del videojuego")
+        nombre = st.text_input(
+            "Nombre del videojuego"
+        )
 
-        st.text_area("Descripcion del videojuego")
+        descripcion = st.text_area(
+            "Descripcion del videojuego"
+        )
 
-        st.checkbox(
+        activo = st.checkbox(
             "Videojuego activo",
             value=False
         )
 
-        st.form_submit_button(
+        registrar = st.form_submit_button(
             "Registrar videojuego",
-            disabled=True
+            disabled=not disponible
         )
 
-    st.caption("Registro pendiente de conexion con PostgreSQL.")
+    if registrar:
+
+        try:
+
+            identificador = servicio.crear_videojuego(
+                nombre,
+                descripcion,
+                activo
+            )
+
+            st.success(
+                "Videojuego registrado correctamente."
+            )
+
+            st.write("Identificador del videojuego:")
+
+            st.code(identificador)
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible registrar el videojuego.")
 
 
 # permite modificar los datos de un videojuego
-def modificar_videojuego():
+def modificar_videojuego(disponible):
+
     st.subheader("Modificar videojuego")
+
+    st.caption(
+        "Consulta primero los datos actuales del videojuego. "
+        "Todos los campos reemplazaran los valores anteriores."
+    )
 
     with st.form("formulario_modificar_videojuego"):
 
-        st.text_input("Identificador del videojuego")
+        identificador = st.text_input(
+            "Identificador del videojuego"
+        )
 
-        st.text_input("Nuevo nombre del videojuego")
+        nombre = st.text_input(
+            "Nuevo nombre del videojuego"
+        )
 
-        st.text_area("Nueva descripcion del videojuego")
+        descripcion = st.text_area(
+            "Nueva descripcion del videojuego"
+        )
 
-        st.checkbox(
+        activo = st.checkbox(
             "Videojuego activo",
             value=True
         )
 
-        st.form_submit_button(
+        modificar = st.form_submit_button(
             "Guardar cambios",
-            disabled=True
+            disabled=not disponible
         )
 
-    st.caption("Modificacion pendiente de conexion con PostgreSQL.")
+    if modificar:
+
+        try:
+
+            resultado = servicio.modificar_videojuego(
+                identificador,
+                nombre,
+                descripcion,
+                activo
+            )
+
+            if resultado:
+
+                st.success(
+                    "Videojuego modificado correctamente."
+                )
+
+            else:
+
+                st.warning("El videojuego no existe.")
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible modificar el videojuego.")
 
 
-# permite eliminar o desactivar un videojuego
-def eliminar_videojuego():
+# permite desactivar un videojuego
+def eliminar_videojuego(disponible):
+
     st.subheader("Eliminar o desactivar videojuego")
 
     st.warning(
-        "No se deben eliminar videojuegos con versiones "
-        "o partidas asociadas."
+        "No se deben eliminar videojuegos con versiones, "
+        "mundos o partidas asociados."
     )
 
-    with st.form("formulario_eliminar_videojuego"):
+    st.info(
+        "La eliminacion definitiva permanecera deshabilitada "
+        "hasta verificar las referencias en MongoDB."
+    )
 
-        st.text_input("Identificador del videojuego")
+    with st.form("formulario_desactivar_videojuego"):
 
-        st.radio(
-            "Operacion",
-            ["Desactivar videojuego", "Eliminar videojuego"]
+        identificador = st.text_input(
+            "Identificador del videojuego"
         )
 
-        st.checkbox("Confirmar operacion")
-
-        st.form_submit_button(
-            "Confirmar",
-            disabled=True
+        confirmar = st.checkbox(
+            "Confirmar desactivacion"
         )
 
+        ejecutar = st.form_submit_button(
+            "Desactivar videojuego",
+            disabled=not disponible
+        )
 
-# muestra la interfaz de administracion de videojuegos
+    if ejecutar:
+
+        if not confirmar:
+
+            st.warning("Debes confirmar la operacion.")
+
+            return
+
+        try:
+
+            resultado = servicio.desactivar_videojuego(
+                identificador
+            )
+
+            if resultado:
+
+                st.success(
+                    "Videojuego desactivado correctamente."
+                )
+
+            else:
+
+                st.warning("El videojuego no existe.")
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (psycopg.Error, RuntimeError):
+
+            st.error("No fue posible desactivar el videojuego.")
+
+    st.button(
+        "Eliminar definitivamente",
+        disabled=True
+    )
+
+
+# muestra la interfaz principal de videojuegos
 def mostrar_videojuegos():
+
     st.title("Administracion de videojuegos")
 
     st.caption(
         "Gestion del catalogo de YAH Platform"
     )
 
-    st.warning(
-        "Modo de desarrollo: conexion con PostgreSQL pendiente."
-    )
+    # comprueba la configuracion de PostgreSQL
+    disponible = PostgreSQLConfig.esta_configurado()
+
+    if not disponible:
+
+        st.warning(
+            "Configuracion de PostgreSQL pendiente. "
+            "Las operaciones CRUD estan deshabilitadas."
+        )
+
+    else:
+
+        st.info(
+            "Configuracion disponible. Las operaciones "
+            "habilitadas se ejecutaran sobre PostgreSQL."
+        )
 
     st.divider()
 
@@ -122,13 +299,13 @@ def mostrar_videojuegos():
     )
 
     with consultar:
-        consultar_videojuegos()
+        consultar_videojuegos(disponible)
 
     with crear:
-        crear_videojuego()
+        crear_videojuego(disponible)
 
     with modificar:
-        modificar_videojuego()
+        modificar_videojuego(disponible)
 
     with eliminar:
-        eliminar_videojuego()
+        eliminar_videojuego(disponible)
