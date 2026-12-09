@@ -1,0 +1,76 @@
+
+/* fondo de la aplicacion */
+.fondo
+{
+    -fx-background-color: #111827;
+    -fx-padding: 35px;
+}
+
+/* titulo principal */
+.titulo
+{
+    -fx-font-size: 32px;
+    -fx-font-weight: bold;
+    -fx-text-fill: white;
+}
+
+/* subtitulo de la aplicacion */
+.subtitulo
+{
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 13px;
+}
+
+/* encabezado del formulario */
+.encabezado
+{
+    -fx-font-size: 22px;
+    -fx-text-fill: white;
+}
+
+/* campos para introducir los datos */
+.text-field
+{
+    -fx-background-color: #1e293b;
+    -fx-text-fill: white;
+    -fx-prompt-text-fill: #94a3b8;
+    -fx-padding: 12px;
+    -fx-background-radius: 7px;
+    -fx-border-radius: 7px;
+    -fx-border-color: #334155;
+}
+
+/* cambia el borde al seleccionar un campo */
+.text-field:focused
+{
+    -fx-border-color: #60a5fa;
+}
+
+/* estilo general de los botones */
+.button
+{
+    -fx-background-color: #334155;
+    -fx-text-fill: white;
+    -fx-padding: 12px;
+    -fx-background-radius: 7px;
+    -fx-cursor: hand;
+}
+
+/* boton de inicio de sesion y registro */
+.boton-principal
+{
+    -fx-background-color: #365fd1;
+}
+
+/* cambia el color al pasar el cursor */
+.boton-principal:hover
+{
+    -fx-background-color: #4775e8;
+}
+
+/* mensajes informativos y de validacion */
+.mensaje
+{
+    -fx-text-fill: #fbbf24;
+    -fx-font-size: 12px;
+}
