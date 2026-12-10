@@ -1,6 +1,8 @@
 import re
 from psycopg.types.json import Jsonb
 from psycopg.errors import UniqueViolation
+from psycopg.errors import ForeignKeyViolation
+from database.mongodb import obtener_base_datos
 
 from database.postgresql import (
     ejecutar_consulta,
@@ -360,3 +362,126 @@ def retirar_version(game_id, game_version):
     )
 
     return filas > 0
+
+
+# elimina una version en borrador sin referencias
+def eliminar_version(game_id, game_version):
+
+    identificador = validar_uuid(game_id)
+
+    version = validar_texto(
+        game_version,
+        "version"
+    )
+
+    try:
+
+        with transaccion() as conexion:
+
+            with conexion.cursor() as cursor:
+
+                # bloquea la version durante la operacion
+                cursor.execute(
+                    """
+                    SELECT
+                        game_id,
+                        game_version,
+                        world_id,
+                        status
+                    FROM yah.game_versions
+                    WHERE game_id = %s
+                      AND game_version = %s
+                    FOR UPDATE
+                    """,
+                    (identificador, version)
+                )
+
+                registro = cursor.fetchone()
+
+                # comprueba que la version exista
+                if registro is None:
+
+                    return False
+
+                # solo permite eliminar versiones en borrador
+                if registro["status"] != "draft":
+
+                    raise ValueError(
+                        "Solo se pueden eliminar "
+                        "versiones en borrador."
+                    )
+
+                # verifica las referencias historicas
+                cursor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM yah.rooms
+                        WHERE game_id = %s
+                          AND game_version = %s
+                    ) AS tiene_referencias
+                    """,
+                    (identificador, version)
+                )
+
+                referencias = cursor.fetchone()
+
+                if referencias["tiene_referencias"]:
+
+                    raise ValueError(
+                        "La version tiene salas asociadas "
+                        "y no puede eliminarse."
+                    )
+
+                # obtiene el identificador del mundo asociado
+                world_id = str(
+                    registro["world_id"]
+                )
+
+                # comprueba las referencias en MongoDB
+                with obtener_base_datos() as base_datos:
+
+                    mundo = base_datos["worlds"].find_one(
+                        {
+                            "$or": [
+                                {
+                                    "_id": world_id
+                                },
+                                {
+                                    "game_id": str(identificador),
+                                    "game_version": version
+                                }
+                            ]
+                        },
+                        {
+                            "_id": 1
+                        }
+                    )
+
+                    if mundo is not None:
+
+                        raise ValueError(
+                            "Primero debes eliminar el mundo "
+                            "asociado a esta version."
+                        )
+
+                # elimina la version de PostgreSQL
+                cursor.execute(
+                    """
+                    DELETE FROM yah.game_versions
+                    WHERE game_id = %s
+                      AND game_version = %s
+                      AND status = 'draft'
+                    """,
+                    (identificador, version)
+                )
+
+                return cursor.rowcount > 0
+
+    except ForeignKeyViolation:
+
+        raise ValueError(
+            "La version tiene referencias asociadas "
+            "y no puede eliminarse."
+        )
+

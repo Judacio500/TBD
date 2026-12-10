@@ -1,6 +1,6 @@
 from uuid import uuid4
 from psycopg.errors import ForeignKeyViolation
-
+from database.mongodb import obtener_base_datos
 from database.postgresql import (
     ejecutar_consulta,
     ejecutar_operacion,
@@ -183,7 +183,8 @@ def desactivar_videojuego(game_id):
     return filas > 0
 
 
-# elimina un videojuego solamente si no tiene referencias
+
+# elimina un videojuego sin referencias asociadas
 def eliminar_videojuego(game_id):
 
     identificador = validar_uuid(game_id)
@@ -194,10 +195,10 @@ def eliminar_videojuego(game_id):
 
             with conexion.cursor() as cursor:
 
-                # comprueba que el videojuego exista
+                # bloquea el videojuego durante la operacion
                 cursor.execute(
                     """
-                    SELECT game_id
+                    SELECT game_id, active
                     FROM yah.games
                     WHERE game_id = %s
                     FOR UPDATE
@@ -205,41 +206,83 @@ def eliminar_videojuego(game_id):
                     (identificador,)
                 )
 
-                if cursor.fetchone() is None:
+                registro = cursor.fetchone()
+
+                # comprueba que el videojuego exista
+                if registro is None:
+
                     return False
 
-                # comprueba las versiones y salas asociadas
-                cursor.execute(
-                    """
-                    SELECT
-                        EXISTS (
-                            SELECT 1
-                            FROM yah.game_versions
-                            WHERE game_id = %s
-                        )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM yah.rooms
-                            WHERE game_id = %s
-                        ) AS tiene_referencias
-                    """,
-                    (identificador, identificador)
-                )
-
-                resultado = cursor.fetchone()
-
-                if resultado["tiene_referencias"]:
+                # solo permite eliminar videojuegos inactivos
+                if registro["active"]:
 
                     raise ValueError(
-                        "El videojuego tiene registros asociados. "
-                        "Debe desactivarse en lugar de eliminarse."
+                        "Primero debes desactivar el videojuego."
                     )
 
-                # elimina el videojuego sin referencias SQL
+                # comprueba si existen versiones asociadas
+                cursor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM yah.game_versions
+                        WHERE game_id = %s
+                    ) AS tiene_versiones
+                    """,
+                    (identificador,)
+                )
+
+                if cursor.fetchone()["tiene_versiones"]:
+
+                    raise ValueError(
+                        "El videojuego tiene versiones asociadas "
+                        "y no puede eliminarse."
+                    )
+
+                # comprueba si existen salas asociadas
+                cursor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM yah.rooms
+                        WHERE game_id = %s
+                    ) AS tiene_salas
+                    """,
+                    (identificador,)
+                )
+
+                if cursor.fetchone()["tiene_salas"]:
+
+                    raise ValueError(
+                        "El videojuego tiene salas asociadas "
+                        "y no puede eliminarse."
+                    )
+
+                # comprueba si existen mundos en MongoDB
+                with obtener_base_datos() as base_datos:
+
+                    mundo = base_datos["worlds"].find_one(
+                        {
+                            "game_id": str(identificador)
+                        },
+                        {
+                            "_id": 1
+                        }
+                    )
+
+                    if mundo is not None:
+
+                        raise ValueError(
+                            "Existen mundos asociados al videojuego. "
+                            "Se requiere revisar su consistencia."
+                        )
+
+                # elimina el videojuego de PostgreSQL
                 cursor.execute(
                     """
                     DELETE FROM yah.games
                     WHERE game_id = %s
+                      AND active = FALSE
                     """,
                     (identificador,)
                 )
@@ -249,6 +292,6 @@ def eliminar_videojuego(game_id):
     except ForeignKeyViolation:
 
         raise ValueError(
-            "El videojuego tiene referencias asociadas. "
-            "No puede eliminarse."
+            "El videojuego tiene referencias asociadas "
+            "y no puede eliminarse."
         )
