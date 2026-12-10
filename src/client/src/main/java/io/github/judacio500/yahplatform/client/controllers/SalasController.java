@@ -223,16 +223,45 @@ public class SalasController
         ejecutar(tarea);
     }
 
+    private final Set<javafx.scene.input.KeyCode> teclas = new HashSet<>();
+    private boolean eventoPendiente;
+    private void actualizarControles() {
+        int x = (teclas.contains(javafx.scene.input.KeyCode.RIGHT) ? 1 : 0) - (teclas.contains(javafx.scene.input.KeyCode.LEFT) ? 1 : 0);
+        int y = (teclas.contains(javafx.scene.input.KeyCode.UP) ? 1 : 0) - (teclas.contains(javafx.scene.input.KeyCode.DOWN) ? 1 : 0);
+        SesionCliente.controles(x, y);
+    }
+    private void configurarTeclas() {
+        tablaSalas.setOnKeyPressed(e -> {
+            if (SesionCliente.salaActual() == null || operando) return;
+            var k = e.getCode();
+            if (k.isArrowKey()) { teclas.add(k); actualizarControles(); e.consume(); }
+            if (k == javafx.scene.input.KeyCode.SPACE) {
+                if (teclas.add(k) && !eventoPendiente) {
+                    eventoPendiente = true;
+                    Task<Void> tarea = new Task<>() { protected Void call() throws IOException { SesionCliente.eventoPrueba(); return null; } };
+                    tarea.setOnSucceeded(a -> eventoPendiente = false);
+                    tarea.setOnFailed(a -> { eventoPendiente = false; estadoConexion.setText("Evento de prueba rechazado."); });
+                    ejecutar(tarea);
+                }
+                e.consume();
+            }
+        });
+        tablaSalas.setOnKeyReleased(e -> { teclas.remove(e.getCode()); actualizarControles(); });
+        tablaSalas.focusedProperty().addListener((o, anterior, nuevo) -> { if (!nuevo) { teclas.clear(); actualizarControles(); } });
+        tablaSalas.requestFocus();
+    }
     private void iniciarIndicador() {
         detenerIndicador();
+        configurarTeclas();
         relojUdp = new Timeline(new KeyFrame(Duration.millis(500), e -> {
             if (operando) return;
             SesionCliente.EstadoUdp datos = SesionCliente.estadoUdp();
-            if (datos == null) { detenerIndicador(); return; }
+            if (datos == null) { detenerIndicador(); estadoConexion.setText("Sala cerrada o conexion terminada."); return; }
             estadoConexion.setText((datos.enlazado() ? "UDP conectado" : datos.activo() ? "Esperando UDP" : "UDP no disponible")
                 + " | Estado: " + datos.secuencia() + " | Tick: " + datos.tick()
                 + " | Recibidos: " + datos.recibidos() + " | Descartados: " + datos.descartados()
-                + " | Volver al catalogo para salir.");
+                + " | Enviados: " + datos.enviados() + " | TLS: " + datos.tls() + " | Eventos: " + datos.eventos()
+                + " | Flechas y espacio en tabla (prueba).");
         }));
         relojUdp.setCycleCount(Timeline.INDEFINITE);
         relojUdp.play();
@@ -240,6 +269,7 @@ public class SalasController
 
     private void detenerIndicador() {
         if (relojUdp != null) { relojUdp.stop(); relojUdp = null; }
+        teclas.clear(); actualizarControles();
     }
 
     private void ejecutar(Task<?> tarea)

@@ -32,6 +32,26 @@ public final class UdpClient implements AutoCloseable {
     private volatile long recibidos, descartados, ultimaRecepcion;
     private long secuenciaEnvio, secuenciaRecibida = -1;
     private final Thread hilo;
+    private final AtomicReference<ObjectNode> controles = new AtomicReference<>();
+    private volatile long enviados, recibidosTls;
+
+    // Estado absoluto de controles: el productor IPC podra llamar este metodo.
+    public void controles(ObjectNode valor) { controles.set(valor.deepCopy()); }
+    public long enviados() { return enviados; }
+    public long recibidosTls() { return recibidosTls; }
+    public boolean aplicarEstadoTls(JsonNode estado) {
+        if (estado == null || !estado.isObject() || !sala.equals(estado.path("room_id").textValue())
+            || !numero(estado.path("seq")) || !numero(estado.path("tick")) || !estado.path("world").isObject()) return false;
+        recibidosTls++;
+        return publicar(estado);
+    }
+    private boolean publicar(JsonNode estado) {
+        while (true) {
+            JsonNode anterior = ultimo.get();
+            if (estado.path("seq").longValue() <= anterior.path("seq").longValue()) return false;
+            if (ultimo.compareAndSet(anterior, estado.deepCopy())) return true;
+        }
+    }
 
     public UdpClient(String servidor, JsonNode ingreso) throws IOException {
         JsonNode udp = ingreso.path("udp");
@@ -41,6 +61,7 @@ public final class UdpClient implements AutoCloseable {
             || udp.path("port").asInt() != 5002) throw new IOException("Canal UDP invalido.");
         clave = HexFormat.of().parseHex(udp.path("key").textValue());
         ultimo = new AtomicReference<>(ingreso.path("snapshot").deepCopy());
+        controles.set(mapper.createObjectNode().put("move_x", 0).put("move_y", 0));
         try {
             mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(clave, "HmacSHA256"));
@@ -49,7 +70,7 @@ public final class UdpClient implements AutoCloseable {
         try {
             temporal = new DatagramSocket();
             temporal.connect(InetAddress.getByName(servidor), 5002);
-            temporal.setSoTimeout(250);
+            temporal.setSoTimeout(20);
             socket = temporal;
         } catch (IOException | RuntimeException e) {
             if (temporal != null) temporal.close();
@@ -65,11 +86,12 @@ public final class UdpClient implements AutoCloseable {
         return n.isIntegralNumber() && n.canConvertToLong() && n.longValue() >= 0 && n.longValue() <= MAX_SEQ;
     }
 
-    private void enviarBind() throws IOException {
+    private void enviar(String tipo, ObjectNode control) throws IOException {
         if (secuenciaEnvio > MAX_SEQ) throw new IOException("Secuencia UDP agotada.");
         ObjectNode datos = mapper.createObjectNode().put("channel_id", canal)
             .put("room_id", sala).put("seq", secuenciaEnvio++);
-        ObjectNode mensaje = mapper.createObjectNode().put("version", 1).put("type", "udp_bind");
+        if (control != null) datos.set("controls", control);
+        ObjectNode mensaje = mapper.createObjectNode().put("version", 1).put("type", tipo);
         mensaje.set("payload", datos);
         byte[] cuerpo = mapper.writeValueAsBytes(mensaje);
         byte[] firma = mac.doFinal(cuerpo);
@@ -78,19 +100,24 @@ public final class UdpClient implements AutoCloseable {
         System.arraycopy(cuerpo, 0, paquete, 32, cuerpo.length);
         if (paquete.length > MAX) throw new IOException("Datagrama demasiado grande.");
         socket.send(new DatagramPacket(paquete, paquete.length));
+        if ("input".equals(tipo)) enviados++;
     }
 
     private void recibir() {
         byte[] buffer = new byte[MAX + 1]; // Detecta datagramas que exceden el limite.
         DatagramPacket paquete = new DatagramPacket(buffer, buffer.length);
-        long siguienteBind = 0;
+        long siguienteBind = 0, siguienteInput = 0;
         try {
             while (activo) {
                 long ahora = System.nanoTime();
                 if (enlazado && ahora - ultimaRecepcion > TimeUnit.SECONDS.toNanos(3)) enlazado = false;
                 if (!enlazado && ahora >= siguienteBind) {
                     siguienteBind = ahora + TimeUnit.SECONDS.toNanos(1);
-                    try { enviarBind(); } catch (PortUnreachableException e) { /* Reintentar. */ }
+                    try { enviar("udp_bind", null); } catch (PortUnreachableException e) { /* Reintentar. */ }
+                }
+                if (enlazado && ahora >= siguienteInput) {
+                    siguienteInput = ahora + TimeUnit.MILLISECONDS.toNanos(50);
+                    try { enviar("input", controles.get()); } catch (PortUnreachableException e) { enlazado = false; }
                 }
                 try {
                     paquete.setLength(buffer.length);
@@ -127,8 +154,8 @@ public final class UdpClient implements AutoCloseable {
             if (!estado.isObject() || !sala.equals(estado.path("room_id").textValue())
                 || !numero(estado.path("seq")) || !numero(estado.path("tick")) || !estado.path("world").isObject()) return false;
             secuenciaRecibida = seq.longValue(); ultimaRecepcion = System.nanoTime();
-            if (estado.path("seq").longValue() <= ultimo.get().path("seq").longValue()) return false;
-            ultimo.set(estado.deepCopy()); recibidos++;
+            if (!publicar(estado)) return false;
+            recibidos++;
             return true;
         } catch (IOException | RuntimeException e) { return false; }
     }

@@ -9,7 +9,8 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.*;
 
 import com.fasterxml.jackson.core.JsonParser;
@@ -30,7 +31,14 @@ public final class TlsClient implements AutoCloseable
     private final String servidor;
     private final int puerto;
     private final SSLContext contexto;
-    private SSLSocket socket;
+    private volatile SSLSocket socket;
+    private record Pendiente(String id, CompletableFuture<JsonNode> respuesta) {}
+    private final AtomicReference<Pendiente> pendiente = new AtomicReference<>();
+    private final AtomicReference<JsonNode> snapshotTls = new AtomicReference<>();
+    private final ArrayBlockingQueue<JsonNode> eventos = new ArrayBlockingQueue<>(128);
+
+    public JsonNode tomarSnapshot() { return snapshotTls.getAndSet(null); }
+    public JsonNode tomarEvento() { return eventos.poll(); }
     private InputStream entrada;
     private OutputStream salida;
     private final ObjectMapper mapper = new ObjectMapper()
@@ -86,6 +94,12 @@ public final class TlsClient implements AutoCloseable
             entrada = new BufferedInputStream(seguro.getInputStream());
             salida = seguro.getOutputStream();
             socket = seguro;
+            seguro.setSoTimeout(250);
+            SSLSocket canal = seguro;
+            InputStream lector = entrada;
+            Thread hilo = new Thread(() -> recibir(canal, lector), "lector-tls");
+            hilo.setDaemon(true);
+            hilo.start();
         }
         catch (IOException | RuntimeException e)
         {
@@ -154,6 +168,19 @@ public final class TlsClient implements AutoCloseable
         if (!sala.toString().equals(datos.path("room_id").textValue())) throw respuestaInvalida();
     }
 
+    // Evento discreto y recuperacion de estado: independientes de los inputs UDP.
+    public synchronized void enviarEvento(UUID sala, long seq, ObjectNode controles) throws IOException {
+        ObjectNode datos = mapper.createObjectNode().put("room_id", sala.toString()).put("input_seq", seq);
+        datos.set("controls", controles.deepCopy());
+        JsonNode respuesta = solicitar("input_event", "input_accepted", datos);
+        if (!respuesta.path("input_seq").isIntegralNumber() || respuesta.path("input_seq").longValue() != seq)
+            throw respuestaInvalida();
+    }
+
+    public synchronized JsonNode recuperarEstado(UUID sala) throws IOException {
+        return solicitar("resync", "snapshot_full", mapper.createObjectNode().put("room_id", sala.toString()));
+    }
+
     private ObjectNode credenciales(String usuario, String contrasena)
     {
         if (usuario == null || usuario.length() < 3 || usuario.length() > 32
@@ -214,24 +241,16 @@ public final class TlsClient implements AutoCloseable
         {
             if (bytes.length > MAX_MENSAJE)
                 throw new IOException("Peticion demasiado grande.");
-            long limite = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(
-                ("create_room".equals(tipo) || "join_room".equals(tipo)) ? 20000 : TIEMPO_PETICION);
-            salida.write(bytes);
-            salida.write('\n');
-            salida.flush();
+            Pendiente p = new Pendiente(id, new CompletableFuture<>());
+            if (!pendiente.compareAndSet(null, p)) throw new IOException("Solicitud pendiente.");
             JsonNode respuesta;
-            try { respuesta = mapper.readTree(leerMensaje(limite)); }
-            catch (com.fasterxml.jackson.core.JsonProcessingException e)
-            { throw new IOException("JSON de respuesta invalido."); }
-            if (respuesta == null || !respuesta.isObject()
-                || !respuesta.path("version").isIntegralNumber()
-                || !respuesta.path("version").canConvertToInt()
-                || respuesta.path("version").intValue() != 1
-                || !respuesta.path("id").isTextual()
-                || !id.equals(respuesta.path("id").textValue())
-                || !respuesta.path("type").isTextual()
-                || !respuesta.path("payload").isObject())
-                throw new IOException("Respuesta TLS invalida.");
+            try {
+                salida.write(bytes); salida.write('\n'); salida.flush();
+                respuesta = p.respuesta().get(("create_room".equals(tipo) || "join_room".equals(tipo)) ? 20000 : TIEMPO_PETICION, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) { throw new SocketTimeoutException("Tiempo de peticion agotado."); }
+              catch (ExecutionException e) { throw new IOException("Conexion TLS interrumpida.", e.getCause()); }
+              catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException("Solicitud interrumpida.", e); }
+            finally { pendiente.compareAndSet(p, null); }
             if ("error".equals(respuesta.path("type").textValue()))
                 throw new RechazoServidor();
             if (!esperado.equals(respuesta.path("type").textValue()))
@@ -252,32 +271,57 @@ public final class TlsClient implements AutoCloseable
         }
     }
 
-    // Lee una linea NDJSON completa y limitada en UTF-8 estricto.
-    private String leerMensaje(long limite) throws IOException
-    {
+    // Un solo lector continuo: separa respuestas con id de eventos sin id.
+    private void recibir(SSLSocket canal, InputStream lector) {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        while (true)
-        {
-            long restante = limite - System.nanoTime();
-            if (restante <= 0) throw new SocketTimeoutException("Tiempo de peticion agotado.");
-            socket.setSoTimeout((int) Math.max(1L, TimeUnit.NANOSECONDS.toMillis(restante)));
-            int b = entrada.read();
-            if (b == -1) throw new EOFException("Respuesta TLS incompleta.");
-            if (b == '\n') break;
-            if (b == 0 || buffer.size() > MAX_MENSAJE)
-                throw new IOException("Mensaje TLS invalido o demasiado grande.");
-            buffer.write(b);
-        }
-        byte[] bytes = buffer.toByteArray();
-        int longitud = bytes.length;
-        if (longitud > 0 && bytes[longitud - 1] == '\r') longitud--;
-        if (longitud == 0 || longitud > MAX_MENSAJE)
-            throw new IOException("Longitud de mensaje invalida.");
-        String texto = StandardCharsets.UTF_8.newDecoder()
-            .decode(ByteBuffer.wrap(bytes, 0, longitud)).toString();
-        if (texto.charAt(0) == '\uFEFF' || texto.indexOf('\r') >= 0)
-            throw new IOException("Formato NDJSON invalido.");
-        return texto;
+        long inicio = 0;
+        try {
+            while (!canal.isClosed()) {
+                int b;
+                try { b = lector.read(); }
+                catch (SocketTimeoutException e) {
+                    if (buffer.size() > 0 && System.nanoTime() - inicio > TimeUnit.SECONDS.toNanos(10))
+                        throw new IOException("Mensaje TLS incompleto.");
+                    continue;
+                }
+                if (b < 0) throw new EOFException("Conexion TLS cerrada.");
+                if (buffer.size() == 0) inicio = System.nanoTime();
+                if (System.nanoTime() - inicio > TimeUnit.SECONDS.toNanos(10)) throw new IOException("Mensaje TLS demasiado lento.");
+                if (b != '\n') {
+                    if (b == 0 || buffer.size() >= MAX_MENSAJE + 1) throw new IOException("Mensaje TLS invalido.");
+                    buffer.write(b); continue;
+                }
+                byte[] bytes = buffer.toByteArray(); buffer.reset();
+                int n = bytes.length;
+                if (n > 0 && bytes[n-1] == '\r') n--;
+                if (n == 0 || n > MAX_MENSAJE) throw new IOException("Longitud TLS invalida.");
+                String texto = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 0, n)).toString();
+                if (texto.charAt(0) == '\uFEFF' || texto.indexOf('\r') >= 0) throw new IOException("NDJSON invalido.");
+                JsonNode m = mapper.readTree(texto);
+                if (m == null || !m.isObject() || !m.path("version").isIntegralNumber()
+                    || !m.path("version").canConvertToInt() || m.path("version").intValue() != 1
+                    || !m.path("type").isTextual() || !m.path("payload").isObject()) throw new IOException("Sobre TLS invalido.");
+                if (m.has("id")) {
+                    Pendiente p = pendiente.get();
+                    if (p == null || !m.path("id").isTextual() || !p.id().equals(m.path("id").textValue()) || !p.respuesta().complete(m))
+                        throw new IOException("Respuesta TLS sin solicitud correspondiente.");
+                } else {
+                    String tipo = m.path("type").textValue();
+                    if ("snapshot_full".equals(tipo)) {
+                        JsonNode dato = m.get("payload");
+                        if (!dato.path("seq").isIntegralNumber() || !dato.path("seq").canConvertToLong()) throw new IOException("Snapshot TLS invalido.");
+                        snapshotTls.accumulateAndGet(dato, (anterior,nuevo) -> anterior == null
+                            || !anterior.path("room_id").equals(nuevo.path("room_id"))
+                            || nuevo.path("seq").longValue() > anterior.path("seq").longValue() ? nuevo : anterior);
+                    } else if (java.util.Set.of("game_event", "game_over", "room_closed", "error").contains(tipo)) {
+                        if (!eventos.offer(m)) throw new IOException("Cola de eventos llena.");
+                    } else throw new IOException("Evento TLS inesperado.");
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            Pendiente p = pendiente.get();
+            if (p != null) p.respuesta().completeExceptionally(e);
+        } finally { try { canal.close(); } catch (IOException ignorado) {} }
     }
 
     @Override
@@ -288,5 +332,7 @@ public final class TlsClient implements AutoCloseable
         entrada = null;
         salida = null;
         if (anterior != null) anterior.close();
+        Pendiente p = pendiente.getAndSet(null);
+        if (p != null) p.respuesta().completeExceptionally(new IOException("Conexion cerrada."));
     }
 }

@@ -19,6 +19,39 @@ public final class SesionCliente
     private final ScheduledExecutorService reloj;
     private volatile JsonNode ingreso;
     private volatile UdpClient udp;
+    private long secEvento;
+    private volatile long eventosRecibidos;
+    private volatile String ultimoEvento = "ninguno";
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    public static void controles(int x, int y) {
+        SesionCliente s = actual;
+        if (s != null && s.udp != null) {
+            UdpClient canal = s.udp;
+            if (canal != null) canal.controles(s.mapper.createObjectNode().put("move_x", x).put("move_y", y));
+        }
+    }
+    public static void eventoPrueba() throws IOException {
+        SesionCliente s = exigirSesion();
+        synchronized (s) {
+            if (s.ingreso == null) throw new IOException("No hay sala.");
+            s.cliente.enviarEvento(leerId(s.ingreso.path("room_id")), s.secEvento++, s.mapper.createObjectNode().put("jump", true));
+        }
+    }
+    private void recibirTls() {
+        synchronized (this) {
+            if (ingreso == null || udp == null) return;
+            JsonNode estado = cliente.tomarSnapshot();
+            if (estado != null) udp.aplicarEstadoTls(estado);
+            JsonNode evento;
+            while ((evento = cliente.tomarEvento()) != null) {
+                JsonNode datos = evento.path("payload");
+                if (!ingreso.path("room_id").equals(datos.path("room_id"))) continue;
+                ultimoEvento = evento.path("type").asText(); eventosRecibidos++;
+                if ("room_closed".equals(ultimoEvento)) { ingreso = null; detenerUdp(); break; }
+            }
+        }
+    }
 
     private SesionCliente(TlsClient cliente, String usuario)
     {
@@ -79,6 +112,7 @@ public final class SesionCliente
                 });
             }
         }, 5, 5, TimeUnit.SECONDS);
+        sesion.reloj.scheduleWithFixedDelay(sesion::recibirTls, 100, 100, TimeUnit.MILLISECONDS);
     }
 
     public static String usuario()
@@ -160,6 +194,7 @@ public final class SesionCliente
                 throw new IOException("No se pudo iniciar UDP.", e);
             }
             if (actual != sesion) { sesion.detenerUdp(); throw new IOException("La sesion termino."); }
+            sesion.secEvento = 0; sesion.eventosRecibidos = 0; sesion.ultimoEvento = "ninguno";
             sesion.ingreso = datos;
             return leerId(datos.path("room_id"));
         }
@@ -183,14 +218,14 @@ public final class SesionCliente
     }
 
     // Estado para mostrar en JavaFX y para el futuro adaptador IPC.
-    public record EstadoUdp(boolean enlazado, boolean activo, long secuencia, long tick, long recibidos, long descartados) {}
+    public record EstadoUdp(boolean enlazado, boolean activo, long secuencia, long tick, long recibidos, long descartados, long enviados, long tls, long eventos, String ultimoEvento) {}
     public static EstadoUdp estadoUdp() {
         SesionCliente sesion = actual;
         UdpClient canal = sesion == null ? null : sesion.udp;
         if (canal == null) return null;
         JsonNode estado = canal.ultimoEstado();
         return new EstadoUdp(canal.enlazado(), canal.activo(), estado.path("seq").asLong(),
-            estado.path("tick").asLong(), canal.recibidos(), canal.descartados());
+            estado.path("tick").asLong(), canal.recibidos(), canal.descartados(), canal.enviados(), canal.recibidosTls(), sesion.eventosRecibidos, sesion.ultimoEvento);
     }
     public static JsonNode ultimoEstado() {
         SesionCliente sesion = actual;
