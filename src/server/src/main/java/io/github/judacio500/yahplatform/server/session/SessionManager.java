@@ -90,11 +90,11 @@ public final class SessionManager
             );
         }
 
-        if(context.closing || session != null)
+        if(context.closing || session == null || !session.active)
         {
             throw new ProtocolException(
-                "FORBIDDEN", null,
-                "Invalid connection state", false
+                "UNAUTHORIZED", null,
+                "Active session required", false
             );
         }
 
