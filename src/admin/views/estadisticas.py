@@ -1,147 +1,413 @@
 import streamlit as st
+import pandas as pd
+import psycopg
+
+from uuid import UUID
+from pymongo.errors import PyMongoError
+
+from database.config import (
+    PostgreSQLConfig,
+    MongoDBConfig
+)
+
+from queries import consultas_sql
+from queries import consultas_mongo
 
 
-# muestra los indicadores generales de la plataforma
-def mostrar_indicadores():
-    st.subheader("Indicadores generales")
+# estadisticas disponibles en PostgreSQL
+ESTADISTICAS_SQL = {
+    "Ranking de jugadores": consultas_sql.ranking_jugadores,
 
-    columna1, columna2, columna3, columna4 = st.columns(4)
+    "Duracion de partidas": consultas_sql.duracion_promedio,
 
-    with columna1:
-        st.metric("Jugadores activos", "—")
+    "Actividad diaria": consultas_sql.actividad_por_fecha,
 
-    with columna2:
-        st.metric("Partidas finalizadas", "—")
-
-    with columna3:
-        st.metric("Duracion promedio", "—")
-
-    with columna4:
-        st.metric("Eventos registrados", "—")
+    "Partidas por videojuego": consultas_sql.partidas_por_videojuego
+}
 
 
-# muestra los filtros de las estadisticas
-def mostrar_filtros():
-    st.subheader("Filtros de informacion")
+# estadisticas disponibles en MongoDB
+ESTADISTICAS_MONGO = {
+    "Eventos por tipo": consultas_mongo.eventos_por_tipo,
 
-    st.text_input(
-        "Identificador del videojuego (opcional)"
-    )
+    "Eventos por fecha": consultas_mongo.eventos_por_fecha,
 
-    columna1, columna2 = st.columns(2)
+    "Snapshots por sala": consultas_mongo.snapshots_por_sala,
 
-    with columna1:
-        st.date_input(
-            "Fecha inicial",
-            value=None,
-            key="estadisticas_fecha_inicial"
+    "Metricas de telemetria": consultas_mongo.metricas_telemetria
+}
+
+
+# convierte los resultados a un DataFrame
+def preparar_tabla(resultados):
+
+    registros = [
+        {
+            clave: str(valor) if isinstance(valor, UUID) else valor
+            for clave, valor in registro.items()
+        }
+        for registro in resultados
+    ]
+
+    return pd.DataFrame(registros)
+
+
+# prepara las columnas numericas de una grafica
+def preparar_grafica(tabla, indice, columnas):
+
+    grafica = tabla[
+        [indice] + columnas
+    ].copy()
+
+    for columna in columnas:
+
+        grafica[columna] = pd.to_numeric(
+            grafica[columna],
+            errors="raise"
         )
 
-    with columna2:
-        st.date_input(
-            "Fecha final",
-            value=None,
-            key="estadisticas_fecha_final"
-        )
+    return grafica.set_index(indice)
 
-    st.button(
-        "Actualizar estadisticas",
-        disabled=True
+
+# distingue videojuegos que tienen nombres iguales
+def identificar_videojuegos(tabla):
+
+    tabla = tabla.copy()
+
+    tabla["juego"] = (
+        tabla["videojuego"]
+        + " ("
+        + tabla["game_id"].astype(str)
+        + ")"
     )
 
+    return tabla
 
-# muestra el espacio destinado al ranking de jugadores
-def mostrar_ranking():
-    st.subheader("Ranking de jugadores")
+
+# genera las graficas de PostgreSQL
+def graficar_postgresql(consulta, tabla):
+
+    if consulta == "Ranking de jugadores":
+
+        st.subheader("Ranking de jugadores")
+
+        # selecciona el primer videojuego del resultado
+        game_id = tabla.iloc[0]["game_id"]
+
+        ranking = tabla[
+            tabla["game_id"] == game_id
+        ].head(10)
+
+        videojuego = ranking.iloc[0]["videojuego"]
+
+        st.caption(
+            f"Primeros 10 jugadores de: {videojuego}"
+        )
+
+        grafica = preparar_grafica(
+            ranking,
+            "username",
+            ["puntuacion_total"]
+        )
+
+        st.bar_chart(grafica)
+
+        st.caption(
+            "Utiliza el filtro game_id para consultar "
+            "el ranking de otro videojuego."
+        )
+
+    elif consulta == "Duracion de partidas":
+
+        st.subheader("Duracion de partidas en minutos")
+
+        tabla = identificar_videojuegos(tabla)
+
+        grafica = preparar_grafica(
+            tabla,
+            "juego",
+            [
+                "minimo_minutos",
+                "promedio_minutos",
+                "maximo_minutos"
+            ]
+        )
+
+        st.bar_chart(grafica)
+
+    elif consulta == "Actividad diaria":
+
+        st.subheader("Actividad diaria de partidas")
+
+        grafica = preparar_grafica(
+            tabla,
+            "fecha",
+            [
+                "finalizadas",
+                "en_curso",
+                "canceladas"
+            ]
+        )
+
+        st.line_chart(grafica)
+
+    elif consulta == "Partidas por videojuego":
+
+        st.subheader("Cantidad de partidas por videojuego")
+
+        tabla = identificar_videojuegos(tabla)
+
+        grafica = preparar_grafica(
+            tabla,
+            "juego",
+            ["total_partidas"]
+        )
+
+        st.bar_chart(grafica)
+
+
+# genera las graficas de MongoDB
+def graficar_mongodb(consulta, tabla):
+
+    if consulta == "Eventos por tipo":
+
+        st.subheader("Cantidad de eventos por tipo")
+
+        grafica = preparar_grafica(
+            tabla,
+            "tipo_evento",
+            ["cantidad"]
+        )
+
+        st.bar_chart(grafica)
+
+    elif consulta == "Eventos por fecha":
+
+        st.subheader("Actividad diaria de eventos")
+
+        grafica = preparar_grafica(
+            tabla,
+            "fecha",
+            ["cantidad"]
+        )
+
+        st.line_chart(grafica)
+
+    elif consulta == "Snapshots por sala":
+
+        st.subheader("Cantidad de snapshots por sala")
+
+        grafica = preparar_grafica(
+            tabla,
+            "room_id",
+            ["cantidad"]
+        )
+
+        st.bar_chart(grafica)
+
+    elif consulta == "Metricas de telemetria":
+
+        st.subheader("Metricas de telemetria")
+
+        # separa las metricas segun sus unidades
+        for unidad, registros in tabla.groupby("unidad"):
+
+            st.markdown(f"**Unidad: {unidad}**")
+
+            grafica = preparar_grafica(
+                registros,
+                "tipo",
+                [
+                    "minimo",
+                    "promedio",
+                    "maximo"
+                ]
+            )
+
+            st.bar_chart(grafica)
+
+
+# muestra la tabla y la grafica correspondiente
+def mostrar_resultados(consulta, resultados, motor):
+
+    if not resultados:
+
+        st.info(
+            "No se encontraron datos para generar estadisticas."
+        )
+
+        return
+
+    tabla = preparar_tabla(resultados)
+
+    st.metric(
+        "Filas obtenidas",
+        len(tabla)
+    )
+
+    if motor == "postgresql":
+
+        graficar_postgresql(
+            consulta,
+            tabla
+        )
+
+    else:
+
+        graficar_mongodb(
+            consulta,
+            tabla
+        )
+
+    st.subheader("Datos de la grafica")
+
+    st.dataframe(
+        tabla,
+        hide_index=True
+    )
 
     st.caption(
-        "Clasificacion de jugadores segun sus puntuaciones."
-    )
-
-    st.info(
-        "Pendiente de consultar las puntuaciones "
-        "almacenadas en PostgreSQL."
+        "Las consultas devuelven un maximo de 500 filas. "
+        "Las graficas representan los resultados obtenidos."
     )
 
 
-# muestra las estadisticas de las partidas
-def mostrar_actividad():
-    st.subheader("Actividad de la plataforma")
+# muestra los filtros y ejecuta la consulta seleccionada
+def mostrar_estadisticas_motor(motor):
 
-    columna1, columna2 = st.columns(2)
+    if motor == "postgresql":
 
-    with columna1:
-        st.markdown("**Partidas por fecha**")
+        disponible = PostgreSQLConfig.esta_configurado()
 
-        st.info("Grafica de actividad pendiente.")
+        funciones = ESTADISTICAS_SQL
 
-    with columna2:
-        st.markdown("**Partidas por videojuego**")
+        etiqueta = (
+            "Identificador del videojuego (opcional)"
+        )
 
-        st.info("Grafica de distribucion pendiente.")
+    else:
 
-    st.markdown("**Duracion promedio de partidas**")
+        disponible = MongoDBConfig.esta_configurado()
 
-    st.info("Grafica de duracion pendiente.")
+        funciones = ESTADISTICAS_MONGO
 
+        etiqueta = (
+            "Identificador de la sala (opcional)"
+        )
 
-# muestra las estadisticas documentales
-def mostrar_eventos():
-    st.subheader("Eventos y telemetria")
+    if not disponible:
 
-    columna1, columna2 = st.columns(2)
+        st.warning(
+            f"Configuracion de {motor} pendiente."
+        )
 
-    with columna1:
-        st.markdown("**Eventos por tipo**")
+    consulta = st.selectbox(
+        "Selecciona una estadistica",
+        list(funciones.keys()),
+        key=f"estadistica_{motor}"
+    )
 
-        st.info("Agregacion de eventos pendiente.")
+    with st.form(f"formulario_estadisticas_{motor}"):
 
-    with columna2:
-        st.markdown("**Snapshots por sala**")
+        identificador = st.text_input(
+            etiqueta,
+            key=f"estadistica_id_{motor}"
+        )
 
-        st.info("Agregacion de snapshots pendiente.")
+        columna1, columna2 = st.columns(2)
 
-    st.markdown("**Metricas de telemetria**")
+        with columna1:
 
-    st.info("Consulta de telemetria pendiente.")
+            fecha_inicial = st.date_input(
+                "Fecha inicial",
+                value=None,
+                key=f"estadistica_inicio_{motor}"
+            )
+
+        with columna2:
+
+            fecha_final = st.date_input(
+                "Fecha final",
+                value=None,
+                key=f"estadistica_final_{motor}"
+            )
+
+        st.caption(
+            "Las fechas se interpretan en UTC."
+        )
+
+        consultar = st.form_submit_button(
+            "Generar grafica",
+            disabled=not disponible
+        )
+
+    if consultar:
+
+        try:
+
+            funcion = funciones[consulta]
+
+            with st.spinner("Consultando informacion..."):
+
+                resultados = funcion(
+                    identificador,
+                    fecha_inicial,
+                    fecha_final
+                )
+
+            mostrar_resultados(
+                consulta,
+                resultados,
+                motor
+            )
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+        except (
+            psycopg.Error,
+            PyMongoError,
+            RuntimeError
+        ):
+
+            st.error(
+                "No fue posible obtener las estadisticas."
+            )
 
 
 # muestra la interfaz principal de estadisticas
 def mostrar_estadisticas():
-    st.title("Estadisticas de YAH Platform")
+
+    st.title("Estadisticas")
 
     st.caption(
-        "Visualizacion y analisis de la actividad de los videojuegos"
+        "Visualizacion y analisis de informacion "
+        "de los videojuegos"
     )
 
-    st.warning(
-        "Modo de desarrollo: conexion con las "
-        "bases de datos pendiente."
+    st.info(
+        "Las graficas se generan utilizando los resultados "
+        "de las consultas avanzadas de las bases de datos."
     )
 
     st.divider()
 
-    mostrar_filtros()
-
-    st.divider()
-
-    mostrar_indicadores()
-
-    st.divider()
-
-    ranking, actividad, eventos = st.tabs(
+    postgresql, mongodb = st.tabs(
         [
-            "Ranking",
-            "Actividad",
-            "Eventos y telemetria"
+            "Estadisticas PostgreSQL",
+            "Estadisticas MongoDB"
         ]
     )
 
-    with ranking:
-        mostrar_ranking()
+    with postgresql:
 
-    with actividad:
-        mostrar_actividad()
+        mostrar_estadisticas_motor(
+            "postgresql"
+        )
 
-    with eventos:
-        mostrar_eventos()
+    with mongodb:
+
+        mostrar_estadisticas_motor(
+            "mongodb"
+        )
