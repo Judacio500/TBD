@@ -1,173 +1,345 @@
+import json
 import streamlit as st
 
+from scripts import generador
+from scripts import cargar_postgresql
+from scripts import cargar_mongodb
 
-# muestra la configuracion de los datos sinteticos
-def configurar_datos():
-    st.subheader("Configuracion de datos sinteticos")
+
+# muestra la configuracion de las bases de prueba
+def mostrar_configuracion():
+
+    st.subheader("Entorno de pruebas")
+
+    columna1, columna2 = st.columns(2)
+
+    with columna1:
+
+        st.markdown("**PostgreSQL**")
+
+        st.code("yah_platform_test")
+
+        if cargar_postgresql.esta_configurado():
+
+            st.success("Credencial configurada.")
+
+        else:
+
+            st.warning("Credencial pendiente.")
+
+    with columna2:
+
+        st.markdown("**MongoDB**")
+
+        st.code("yah_platform_test")
+
+        if cargar_mongodb.esta_configurado():
+
+            st.success("Credencial configurada.")
+
+        else:
+
+            st.warning("Credencial pendiente.")
+
+    st.caption(
+        "La configuracion de credenciales no garantiza "
+        "que las conexiones esten disponibles."
+    )
+
+
+# permite seleccionar los parametros del generador
+def mostrar_generador():
+
+    st.subheader("Generar datos sinteticos")
 
     with st.form("formulario_datos_sinteticos"):
 
         columna1, columna2 = st.columns(2)
 
         with columna1:
-            st.number_input(
+
+            usuarios = st.number_input(
                 "Cantidad de usuarios",
-                min_value=1,
-                max_value=10000,
-                value=100,
-                step=10
+                min_value=2,
+                max_value=500,
+                value=20,
+                step=1
             )
 
-            st.number_input(
+            videojuegos = st.number_input(
                 "Cantidad de videojuegos",
                 min_value=1,
-                max_value=100,
-                value=5
+                max_value=20,
+                value=3,
+                step=1
             )
 
         with columna2:
-            st.number_input(
+
+            partidas = st.number_input(
                 "Cantidad de partidas",
                 min_value=1,
-                max_value=100000,
-                value=500,
-                step=100
+                max_value=1000,
+                value=60,
+                step=1
             )
 
-            st.number_input(
-                "Cantidad de eventos",
-                min_value=1,
-                max_value=100000,
-                value=1000,
-                step=100
+            semilla = st.number_input(
+                "Semilla del generador",
+                min_value=0,
+                max_value=4294967295,
+                value=42,
+                step=1
             )
 
-        st.number_input(
-            "Semilla de generacion",
-            min_value=0,
-            max_value=2147483647,
-            value=42
+        st.caption(
+            "La misma semilla y las mismas cantidades "
+            "permiten reproducir el conjunto de datos."
         )
 
-        st.info(
-            "La semilla permite reproducir los mismos "
-            "datos de prueba."
+        generar = st.form_submit_button(
+            "Generar datos"
         )
 
-        st.checkbox(
-            "Confirmo que utilizare bases de datos de prueba"
+    if generar:
+
+        # elimina cualquier vista previa anterior
+        st.session_state.pop(
+            "datos_sinteticos",
+            None
         )
 
-        st.form_submit_button(
-            "Generar datos sinteticos",
-            disabled=True
+        st.session_state.pop(
+            "parametros_sinteticos",
+            None
         )
 
+        try:
 
-# muestra los datos que se generaran en PostgreSQL
-def mostrar_datos_postgresql():
-    st.subheader("Datos relacionales")
+            with st.spinner("Generando y validando datos..."):
 
-    st.write(
-        "Se generaran registros relacionados "
-        "para las siguientes tablas:"
+                datos = generador.generar_datos(
+                    usuarios,
+                    videojuegos,
+                    partidas,
+                    semilla
+                )
+
+                # valida los registros de PostgreSQL
+                cargar_postgresql.validar_datos(datos)
+
+                # valida los documentos de MongoDB
+                cargar_mongodb.validar_datos(datos)
+
+                # conserva los datos durante la sesion
+                st.session_state["datos_sinteticos"] = datos
+
+                st.session_state["parametros_sinteticos"] = {
+                    "usuarios": usuarios,
+                    "videojuegos": videojuegos,
+                    "partidas": partidas,
+                    "semilla": semilla
+                }
+
+            st.success(
+                "Datos generados y validados correctamente."
+            )
+
+        except ValueError as error:
+
+            st.error(str(error))
+
+
+# muestra las cantidades generadas
+def mostrar_resumen(datos):
+
+    st.subheader("Resumen de datos generados")
+
+    resumen = generador.obtener_resumen(datos)
+
+    parametros = st.session_state[
+        "parametros_sinteticos"
+    ]
+
+    st.caption(
+        f"Semilla utilizada: {parametros['semilla']}"
     )
 
-    st.table({
-        "Tabla": [
-            "users",
-            "games",
-            "game_versions",
-            "rooms",
-            "matches",
-            "match_players"
-        ],
-        "Informacion": [
-            "Usuarios de prueba",
-            "Videojuegos",
-            "Versiones de videojuegos",
-            "Salas",
-            "Partidas",
-            "Participantes y puntuaciones"
-        ]
-    })
-
-
-# muestra los datos que se generaran en MongoDB
-def mostrar_datos_mongodb():
-    st.subheader("Datos documentales")
-
-    st.write(
-        "Se generaran documentos relacionados "
-        "para las siguientes colecciones:"
+    total_sql = sum(
+        resumen["postgresql"].values()
     )
 
-    st.table({
-        "Coleccion": [
-            "worlds",
-            "snapshots",
-            "game_events",
-            "telemetry"
-        ],
-        "Informacion": [
-            "Plantillas de mundos",
-            "Estados de las partidas",
-            "Eventos de videojuegos",
-            "Metricas de telemetria"
-        ]
-    })
-
-
-# muestra el resultado de la generacion
-def mostrar_resultados():
-    st.subheader("Resultados de generacion")
+    total_mongo = sum(
+        resumen["mongodb"].values()
+    )
 
     columna1, columna2, columna3 = st.columns(3)
 
-    with columna1:
-        st.metric("Registros SQL generados", "—")
+    columna1.metric(
+        "Registros SQL",
+        total_sql
+    )
 
-    with columna2:
-        st.metric("Documentos MongoDB generados", "—")
+    columna2.metric(
+        "Documentos MongoDB",
+        total_mongo
+    )
 
-    with columna3:
-        st.metric("Errores de generacion", "—")
+    columna3.metric(
+        "Total de datos",
+        total_sql + total_mongo
+    )
 
-    st.info(
-        "Todavia no se han generado datos sinteticos."
+    columna4, columna5 = st.columns(2)
+
+    with columna4:
+
+        st.markdown("**PostgreSQL**")
+
+        registros_sql = [
+            {
+                "Tabla": tabla,
+                "Cantidad": cantidad
+            }
+            for tabla, cantidad in resumen["postgresql"].items()
+        ]
+
+        st.dataframe(
+            registros_sql,
+            hide_index=True
+        )
+
+    with columna5:
+
+        st.markdown("**MongoDB**")
+
+        registros_mongo = [
+            {
+                "Coleccion": coleccion,
+                "Cantidad": cantidad
+            }
+            for coleccion, cantidad in resumen["mongodb"].items()
+        ]
+
+        st.dataframe(
+            registros_mongo,
+            hide_index=True
+        )
+
+
+# permite visualizar una muestra de los datos
+def mostrar_vista_previa(datos):
+
+    st.subheader("Vista previa")
+
+    motor = st.selectbox(
+        "Selecciona el motor",
+        ["postgresql", "mongodb"],
+        key="motor_datos_sinteticos"
+    )
+
+    recurso = st.selectbox(
+        "Selecciona una tabla o coleccion",
+        list(datos[motor].keys()),
+        key=f"recurso_sintetico_{motor}"
+    )
+
+    registros = datos[motor][recurso]
+
+    st.write(
+        f"Total de registros: {len(registros)}"
+    )
+
+    # muestra solamente los primeros cinco registros
+    muestra = registros[:5]
+
+    st.code(
+        json.dumps(
+            muestra,
+            indent=4,
+            ensure_ascii=False,
+            default=str
+        ),
+        language="json"
+    )
+
+    st.caption(
+        "Se muestran hasta cinco registros de ejemplo."
+    )
+
+
+# muestra las opciones de almacenamiento
+def mostrar_carga():
+
+    st.subheader("Carga en bases de datos de prueba")
+
+    st.warning(
+        "La carga permanece deshabilitada hasta configurar "
+        "y verificar las bases de datos de prueba y el "
+        "mecanismo de recuperacion ante errores."
+    )
+
+    st.button(
+        "Cargar datos en PostgreSQL y MongoDB",
+        disabled=True
+    )
+
+    st.caption(
+        "Los datos generados actualmente solo existen en memoria."
     )
 
 
 # muestra la interfaz principal
 def mostrar_datos_sinteticos():
-    st.title("Generacion de datos sinteticos")
+
+    st.title("Datos sinteticos")
 
     st.caption(
-        "Creacion de informacion para pruebas "
-        "de bases de datos"
+        "Generacion de informacion ficticia "
+        "para pruebas y analisis de bases de datos"
     )
 
-    st.warning(
-        "Los datos sinteticos deben generarse "
-        "exclusivamente en bases de datos de prueba."
+    st.info(
+        "Los datos sinteticos permiten probar consultas, "
+        "rankings y estadisticas sin utilizar informacion real."
     )
+
+    mostrar_configuracion()
 
     st.divider()
 
-    configurar_datos()
+    mostrar_generador()
 
-    st.divider()
-
-    postgresql, mongodb = st.tabs(
-        ["PostgreSQL", "MongoDB"]
+    # recupera los datos generados durante la sesion
+    datos = st.session_state.get(
+        "datos_sinteticos"
     )
 
-    with postgresql:
-        mostrar_datos_postgresql()
+    if datos is not None:
 
-    with mongodb:
-        mostrar_datos_mongodb()
+        st.divider()
 
-    st.divider()
+        mostrar_resumen(datos)
 
-    mostrar_resultados()
+        st.divider()
+
+        mostrar_vista_previa(datos)
+
+        st.divider()
+
+        mostrar_carga()
+
+        # elimina solamente los datos almacenados en memoria
+        if st.button("Limpiar datos generados"):
+
+            st.session_state.pop(
+                "datos_sinteticos",
+                None
+            )
+
+            st.session_state.pop(
+                "parametros_sinteticos",
+                None
+            )
+
+            st.rerun()
