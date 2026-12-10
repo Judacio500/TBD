@@ -3,167 +3,210 @@ package io.github.judacio500.yahplatform.client.controllers;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.concurrent.Task;
 import javafx.stage.Stage;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.github.judacio500.yahplatform.client.LauncherApp;
 import io.github.judacio500.yahplatform.client.models.GameSummary;
 import io.github.judacio500.yahplatform.client.models.RoomSummary;
+import io.github.judacio500.yahplatform.client.network.TcpClient;
 
 public class SalasController
 {
-    // componentes definidos en el archivo FXML
     @FXML private Label nombreJuego;
     @FXML private Label versionJuego;
     @FXML private Label descripcionJuego;
     @FXML private Label estadoConexion;
-
-    // tabla y columnas de las salas
     @FXML private TableView<RoomSummary> tablaSalas;
-
     @FXML private TableColumn<RoomSummary, String> columnaSala;
     @FXML private TableColumn<RoomSummary, String> columnaVersion;
     @FXML private TableColumn<RoomSummary, String> columnaJugadores;
     @FXML private TableColumn<RoomSummary, String> columnaEstado;
 
-    // almacena el videojuego seleccionado
     private GameSummary juegoSeleccionado;
+    private Task<List<RoomSummary>> consultaActual;
 
-    // configura las columnas de la tabla
+    // Configura las columnas de la tabla.
     @FXML
     private void initialize()
     {
-        columnaSala.setCellValueFactory(
-            dato -> new ReadOnlyStringWrapper(
-                dato.getValue().getRoomId().toString()
-            )
-        );
-
-        columnaVersion.setCellValueFactory(
-            dato -> new ReadOnlyStringWrapper(
-                dato.getValue().getGameVersion()
-            )
-        );
-
-        columnaJugadores.setCellValueFactory(
-            dato -> new ReadOnlyStringWrapper(
-                dato.getValue().getPlayers()
-                + " / "
-                + dato.getValue().getMaxPlayers()
-            )
-        );
-
-        columnaEstado.setCellValueFactory(
-            dato -> new ReadOnlyStringWrapper(
-                dato.getValue().getStatus()
-            )
-        );
+        columnaSala.setCellValueFactory(dato -> new ReadOnlyStringWrapper(
+            dato.getValue().getRoomId().toString()));
+        columnaVersion.setCellValueFactory(dato -> new ReadOnlyStringWrapper(
+            dato.getValue().getGameVersion()));
+        columnaJugadores.setCellValueFactory(dato -> new ReadOnlyStringWrapper(
+            dato.getValue().getPlayers() + " / " + dato.getValue().getMaxPlayers()));
+        columnaEstado.setCellValueFactory(dato -> new ReadOnlyStringWrapper(
+            dato.getValue().getStatus()));
     }
 
-    // recibe el videojuego seleccionado desde el catalogo
+    // Recibe el videojuego elegido en el catalogo.
     public void setJuego(GameSummary juego)
     {
+        if (consultaActual != null)
+        {
+            Task<List<RoomSummary>> anterior = consultaActual;
+            consultaActual = null;
+            anterior.cancel();
+        }
         juegoSeleccionado = juego;
-
         nombreJuego.setText(juego.getName());
-
-        versionJuego.setText(
-            "Version: " + juego.getGameVersion()
-        );
-
-        descripcionJuego.setText(
-            juego.getDescription()
-        );
-
+        versionJuego.setText("Version: " + juego.getGameVersion());
+        descripcionJuego.setText(juego.getDescription());
         cargarSalas();
     }
 
-    // prepara la tabla de salas disponibles
-    private void cargarSalas()
+    private String obtenerServidor()
     {
-        tablaSalas.getItems().clear();
-
-        estadoConexion.setText(
-            "Servidor no conectado."
-        );
+        String servidor = System.getenv("YAH_SERVIDOR");
+        return servidor == null || servidor.isBlank() ? "127.0.0.1" : servidor.strip();
     }
 
-    // solicita actualizar la lista de salas
+    // Comprueba los identificadores UUID antes de utilizar los datos.
+    private UUID leerId(JsonNode dato) throws IOException
+    {
+        if (!dato.isTextual()) throw new IOException("Identificador invalido.");
+        try
+        {
+            UUID id = UUID.fromString(dato.textValue());
+            if (id.version() != 4 || !id.toString().equals(dato.textValue()))
+                throw new IllegalArgumentException();
+            return id;
+        }
+        catch (IllegalArgumentException e)
+        {
+            throw new IOException("Identificador invalido.", e);
+        }
+    }
+
+    // Convierte el JSON de salas en los modelos de la interfaz.
+    private List<RoomSummary> convertirSalas(JsonNode datos, GameSummary juego)
+        throws IOException
+    {
+        List<RoomSummary> salas = new ArrayList<>();
+        Set<UUID> ids = new HashSet<>();
+        for (JsonNode dato : datos)
+        {
+            if (!dato.isObject()) throw new IOException("Sala invalida.");
+            UUID salaId = leerId(dato.path("room_id"));
+            UUID juegoId = leerId(dato.path("game_id"));
+            JsonNode version = dato.path("game_version");
+            JsonNode jugadores = dato.path("players");
+            JsonNode maximo = dato.path("max_players");
+            JsonNode estado = dato.path("status");
+            if (!juegoId.equals(juego.getGameId()) || !ids.add(salaId)
+                || !version.isTextual() || version.textValue().isBlank()
+                || !jugadores.isIntegralNumber() || !jugadores.canConvertToInt()
+                || !maximo.isIntegralNumber() || !maximo.canConvertToInt()
+                || maximo.intValue() <= 0 || jugadores.intValue() < 0
+                || jugadores.intValue() > maximo.intValue()
+                || !estado.isTextual() || !"running".equals(estado.textValue()))
+                throw new IOException("Datos de sala invalidos.");
+            salas.add(new RoomSummary(salaId, juegoId, version.textValue(),
+                jugadores.intValue(), maximo.intValue(), estado.textValue()));
+        }
+        return salas;
+    }
+
+    // Consulta por TCP sin bloquear el hilo grafico de JavaFX.
+    private void cargarSalas()
+    {
+        if (juegoSeleccionado == null || consultaActual != null) return;
+        GameSummary juego = juegoSeleccionado;
+        String servidor = obtenerServidor();
+        tablaSalas.getItems().clear();
+        estadoConexion.setText("Consultando salas...");
+
+        Task<List<RoomSummary>> tarea = new Task<>()
+        {
+            @Override
+            protected List<RoomSummary> call() throws IOException
+            {
+                TcpClient cliente = new TcpClient(servidor);
+                return convertirSalas(cliente.listarSalas(juego.getGameId()), juego);
+            }
+        };
+        consultaActual = tarea;
+        tarea.setOnSucceeded(evento -> {
+            if (consultaActual != tarea) return;
+            consultaActual = null;
+            List<RoomSummary> salas = tarea.getValue();
+            tablaSalas.getItems().setAll(salas);
+            estadoConexion.setText(salas.isEmpty()
+                ? "Consulta recibida. No hay salas disponibles."
+                : "Salas recibidas: " + salas.size() + ".");
+        });
+        tarea.setOnFailed(evento -> {
+            if (consultaActual != tarea) return;
+            consultaActual = null;
+            tablaSalas.getItems().clear();
+            estadoConexion.setText("No se pudieron consultar las salas. Verifica el servidor TCP.");
+        });
+        tarea.setOnCancelled(evento -> {
+            if (consultaActual == tarea) consultaActual = null;
+        });
+        Thread hilo = new Thread(tarea, "salas-tcp");
+        hilo.setDaemon(true);
+        hilo.start();
+    }
+
     @FXML
     private void actualizarSalas()
     {
         cargarSalas();
-
-        estadoConexion.setText(
-            "Consulta de salas pendiente de conexion TCP."
-        );
     }
 
-    // solicita crear una sala para el videojuego
+    // Las operaciones de escritura requieren una sesion TLS autenticada.
     @FXML
     private void crearSala()
     {
-        if(juegoSeleccionado == null)
-        {
-            estadoConexion.setText(
-                "No hay un videojuego seleccionado."
-            );
-            return;
-        }
-
-        estadoConexion.setText(
-            "Creacion de sala pendiente de conexion TLS."
-        );
+        estadoConexion.setText(juegoSeleccionado == null
+            ? "No hay un videojuego seleccionado."
+            : "Creacion de sala pendiente de conexion TLS.");
     }
 
-    // solicita unirse a la sala seleccionada
     @FXML
     private void unirseSala()
     {
-        RoomSummary sala = tablaSalas
-            .getSelectionModel()
-            .getSelectedItem();
-
-        if(sala == null)
+        RoomSummary sala = tablaSalas.getSelectionModel().getSelectedItem();
+        if (sala == null)
         {
-            estadoConexion.setText(
-                "Primero debes seleccionar una sala."
-            );
+            estadoConexion.setText("Primero debes seleccionar una sala.");
             return;
         }
-
-        if(sala.getPlayers() >= sala.getMaxPlayers())
+        if (sala.getPlayers() >= sala.getMaxPlayers())
         {
-            estadoConexion.setText(
-                "La sala se encuentra llena."
-            );
+            estadoConexion.setText("La sala se encuentra llena.");
             return;
         }
-
-        estadoConexion.setText(
-            "Ingreso a sala pendiente de conexion TLS."
-        );
+        estadoConexion.setText("Ingreso a sala pendiente de conexion TLS.");
     }
 
-    // regresa a la pantalla del catalogo
     @FXML
     private void volverCatalogo()
     {
-        Stage ventana = (Stage)
-            estadoConexion.getScene().getWindow();
-
+        Stage ventana = (Stage) estadoConexion.getScene().getWindow();
         try
         {
-            LauncherApp.mostrarVista(
-                ventana, "/views/catalogo.fxml"
-            );
+            LauncherApp.mostrarVista(ventana, "/views/catalogo.fxml");
+            if (consultaActual != null)
+            {
+                Task<List<RoomSummary>> anterior = consultaActual;
+                consultaActual = null;
+                anterior.cancel();
+            }
         }
-        catch(IOException e)
+        catch (IOException e)
         {
-            estadoConexion.setText(
-                "No se pudo cargar el catalogo."
-            );
+            estadoConexion.setText("No se pudo cargar el catalogo.");
         }
     }
 }
