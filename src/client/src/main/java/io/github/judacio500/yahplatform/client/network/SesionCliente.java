@@ -3,6 +3,8 @@ package io.github.judacio500.yahplatform.client.network;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.UUID;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.concurrent.*;
 import javafx.application.Platform;
 import javafx.stage.Stage;
@@ -15,6 +17,7 @@ public final class SesionCliente
     private final TlsClient cliente;
     private final String usuario;
     private final ScheduledExecutorService reloj;
+    private volatile JsonNode ingreso;
 
     private SesionCliente(TlsClient cliente, String usuario)
     {
@@ -80,6 +83,84 @@ public final class SesionCliente
     {
         SesionCliente sesion = actual;
         return sesion == null ? null : sesion.usuario;
+    }
+
+    private static SesionCliente exigirSesion() throws IOException
+    {
+        SesionCliente sesion = actual;
+        if (sesion == null) throw new IOException("Inicia sesion primero.");
+        return sesion;
+    }
+
+    public static UUID salaActual()
+    {
+        SesionCliente sesion = actual;
+        JsonNode datos = sesion == null ? null : sesion.ingreso;
+        return datos == null ? null : UUID.fromString(datos.path("room_id").textValue());
+    }
+
+    // El estado inicial se conserva para el futuro adaptador IPC; no se imprime la clave UDP.
+    public static JsonNode datosIngreso()
+    {
+        SesionCliente sesion = actual;
+        JsonNode datos = sesion == null ? null : sesion.ingreso;
+        return datos == null ? null : datos.deepCopy();
+    }
+
+    private static UUID leerId(JsonNode campo) throws IOException
+    {
+        try {
+            UUID id = UUID.fromString(campo.textValue());
+            if (id.version() != 4 || !id.toString().equals(campo.textValue())) throw new IllegalArgumentException();
+            return id;
+        } catch (RuntimeException e) { throw new IOException("UUID de ingreso invalido."); }
+    }
+
+    private void validarIngreso(JsonNode datos, UUID juego, String version, UUID sala) throws IOException
+    {
+        UUID recibida = leerId(datos.path("room_id"));
+        if ((sala != null && !sala.equals(recibida)) || !juego.equals(leerId(datos.path("game_id")))
+            || !version.equals(datos.path("game_version").textValue())) throw new IOException("Ingreso inconsistente.");
+        leerId(datos.path("player_id"));
+        JsonNode estado = datos.path("snapshot"), udp = datos.path("udp");
+        if (!recibida.equals(leerId(estado.path("room_id"))) || !estado.path("world").isObject()
+            || !secuenciaValida(estado.path("seq")) || !secuenciaValida(estado.path("tick")))
+            throw new IOException("Estado inicial invalido.");
+        leerId(udp.path("channel_id"));
+        if (!udp.path("key").isTextual() || !udp.path("key").textValue().matches("[0-9a-f]{64}")
+            || !udp.path("port").isIntegralNumber() || !udp.path("port").canConvertToInt() || udp.path("port").intValue() != 5002)
+            throw new IOException("Canal UDP invalido.");
+    }
+
+    private boolean secuenciaValida(JsonNode numero)
+    {
+        return numero.isIntegralNumber() && numero.canConvertToLong() && numero.longValue() >= 0
+            && numero.longValue() <= 9007199254740991L;
+    }
+
+    // Ejecutar fuera del hilo grafico. Solo se permite una sala por sesion.
+    public static UUID ingresar(UUID juego, String version, UUID sala) throws IOException
+    {
+        SesionCliente sesion = exigirSesion();
+        synchronized (sesion) {
+            if (actual != sesion || sesion.ingreso != null) throw new IOException("Ya hay una sala o la sesion termino.");
+            JsonNode datos = sala == null ? sesion.cliente.crearSala(juego, version) : sesion.cliente.unirseSala(sala);
+            try { sesion.validarIngreso(datos, juego, version, sala); }
+            catch (IOException e) { sesion.cliente.close(); throw e; }
+            if (actual != sesion) throw new IOException("La sesion termino.");
+            sesion.ingreso = datos;
+            return leerId(datos.path("room_id"));
+        }
+    }
+
+    public static void abandonar() throws IOException
+    {
+        SesionCliente sesion = exigirSesion();
+        synchronized (sesion) {
+            if (sesion.ingreso == null) return;
+            sesion.cliente.abandonarSala(leerId(sesion.ingreso.path("room_id")));
+            sesion.ingreso = null;
+        }
     }
 
     // Separa la sesion en el hilo JavaFX y cierra en segundo plano.

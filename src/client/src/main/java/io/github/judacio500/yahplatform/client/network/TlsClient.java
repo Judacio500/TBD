@@ -131,6 +131,29 @@ public final class TlsClient implements AutoCloseable
         finally { close(); }
     }
 
+    // Solicitudes de sala: la sesion permanece en el mismo canal seguro.
+    public synchronized JsonNode crearSala(UUID juego, String version) throws IOException
+    {
+        if (juego == null || juego.version() != 4 || version == null || version.isBlank())
+            throw new IllegalArgumentException("Juego invalido.");
+        ObjectNode datos = mapper.createObjectNode().put("game_id", juego.toString())
+            .put("game_version", version);
+        return solicitar("create_room", "room_joined", datos);
+    }
+
+    public synchronized JsonNode unirseSala(UUID sala) throws IOException
+    {
+        if (sala == null || sala.version() != 4) throw new IllegalArgumentException("Sala invalida.");
+        return solicitar("join_room", "room_joined", mapper.createObjectNode().put("room_id", sala.toString()));
+    }
+
+    public synchronized void abandonarSala(UUID sala) throws IOException
+    {
+        if (sala == null || sala.version() != 4) throw new IllegalArgumentException("Sala invalida.");
+        JsonNode datos = solicitar("leave_room", "room_left", mapper.createObjectNode().put("room_id", sala.toString()));
+        if (!sala.toString().equals(datos.path("room_id").textValue())) throw respuestaInvalida();
+    }
+
     private ObjectNode credenciales(String usuario, String contrasena)
     {
         if (usuario == null || usuario.length() < 3 || usuario.length() > 32
@@ -191,7 +214,8 @@ public final class TlsClient implements AutoCloseable
         {
             if (bytes.length > MAX_MENSAJE)
                 throw new IOException("Peticion demasiado grande.");
-            long limite = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIEMPO_PETICION);
+            long limite = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(
+                ("create_room".equals(tipo) || "join_room".equals(tipo)) ? 20000 : TIEMPO_PETICION);
             salida.write(bytes);
             salida.write('\n');
             salida.flush();

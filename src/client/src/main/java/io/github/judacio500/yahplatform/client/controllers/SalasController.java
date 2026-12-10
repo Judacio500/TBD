@@ -18,6 +18,8 @@ import io.github.judacio500.yahplatform.client.LauncherApp;
 import io.github.judacio500.yahplatform.client.models.GameSummary;
 import io.github.judacio500.yahplatform.client.models.RoomSummary;
 import io.github.judacio500.yahplatform.client.network.TcpClient;
+import io.github.judacio500.yahplatform.client.network.TlsClient;
+import io.github.judacio500.yahplatform.client.network.SesionCliente;
 
 public class SalasController
 {
@@ -33,6 +35,7 @@ public class SalasController
 
     private GameSummary juegoSeleccionado;
     private Task<List<RoomSummary>> consultaActual;
+    private boolean operando;
 
     // Configura las columnas de la tabla.
     @FXML
@@ -119,7 +122,7 @@ public class SalasController
     // Consulta por TCP sin bloquear el hilo grafico de JavaFX.
     private void cargarSalas()
     {
-        if (juegoSeleccionado == null || consultaActual != null) return;
+        if (juegoSeleccionado == null || consultaActual != null || operando || SesionCliente.salaActual() != null) return;
         GameSummary juego = juegoSeleccionado;
         String servidor = obtenerServidor();
         tablaSalas.getItems().clear();
@@ -168,30 +171,76 @@ public class SalasController
     @FXML
     private void crearSala()
     {
-        estadoConexion.setText(juegoSeleccionado == null
-            ? "No hay un videojuego seleccionado."
-            : "Creacion de sala pendiente de conexion TLS.");
+        ingresar(null);
     }
 
     @FXML
     private void unirseSala()
     {
         RoomSummary sala = tablaSalas.getSelectionModel().getSelectedItem();
-        if (sala == null)
-        {
-            estadoConexion.setText("Primero debes seleccionar una sala.");
-            return;
+        if (sala == null) { estadoConexion.setText("Primero debes seleccionar una sala."); return; }
+        if (sala.getPlayers() >= sala.getMaxPlayers()) { estadoConexion.setText("La sala se encuentra llena."); return; }
+        if (!sala.getGameVersion().equals(juegoSeleccionado.getGameVersion())) {
+            estadoConexion.setText("La version de la sala no coincide."); return;
         }
-        if (sala.getPlayers() >= sala.getMaxPlayers())
-        {
-            estadoConexion.setText("La sala se encuentra llena.");
-            return;
-        }
-        estadoConexion.setText("Ingreso a sala pendiente de conexion TLS.");
+        ingresar(sala.getRoomId());
+    }
+
+    private void ingresar(UUID sala)
+    {
+        if (operando || consultaActual != null || juegoSeleccionado == null) return;
+        if (SesionCliente.usuario() == null) { estadoConexion.setText("Inicia sesion para ingresar."); return; }
+        if (SesionCliente.salaActual() != null) { estadoConexion.setText("Ya estas en una sala. Vuelve al catalogo para salir."); return; }
+        GameSummary juego = juegoSeleccionado;
+        operando = true;
+        estadoConexion.setText(sala == null ? "Creando sala..." : "Uniendose a sala...");
+        Task<UUID> tarea = new Task<>() {
+            @Override protected UUID call() throws IOException {
+                return SesionCliente.ingresar(juego.getGameId(), juego.getGameVersion(), sala);
+            }
+        };
+        tarea.setOnSucceeded(e -> {
+            operando = false;
+            if (estadoConexion.getScene() == null || SesionCliente.salaActual() == null) return;
+            tablaSalas.getItems().clear();
+            estadoConexion.setText((sala == null ? "Sala creada: " : "Ingreso correcto: ") + tarea.getValue()
+                + ". Estado inicial recibido. Volver al catalogo para salir.");
+        });
+        tarea.setOnFailed(e -> {
+            operando = false;
+            estadoConexion.setText(tarea.getException() instanceof TlsClient.RechazoServidor
+                ? "El servidor rechazo el ingreso. Actualiza las salas."
+                : "Ingreso no confirmado. Si se perdio la conexion, vuelve a iniciar sesion.");
+        });
+        ejecutar(tarea);
+    }
+
+    private void ejecutar(Task<?> tarea)
+    {
+        Thread hilo = new Thread(tarea, "control-sala-tls");
+        hilo.setDaemon(true);
+        hilo.start();
     }
 
     @FXML
     private void volverCatalogo()
+    {
+        if (operando) return;
+        if (SesionCliente.salaActual() != null) {
+            operando = true;
+            estadoConexion.setText("Abandonando sala...");
+            Task<Void> tarea = new Task<>() {
+                @Override protected Void call() throws IOException { SesionCliente.abandonar(); return null; }
+            };
+            tarea.setOnSucceeded(e -> { operando = false; if (estadoConexion.getScene() != null) abrirCatalogo(); });
+            tarea.setOnFailed(e -> { operando = false; estadoConexion.setText("Salida no confirmada. Verifica la conexion."); });
+            ejecutar(tarea);
+            return;
+        }
+        abrirCatalogo();
+    }
+
+    private void abrirCatalogo()
     {
         Stage ventana = (Stage) estadoConexion.getScene().getWindow();
         try
