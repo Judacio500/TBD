@@ -1,6 +1,9 @@
 package io.github.judacio500.yahplatform.client.controllers;
 
 import javafx.fxml.FXML;
+import javafx.animation.Timeline;
+import javafx.animation.KeyFrame;
+import javafx.util.Duration;
 import javafx.scene.control.*;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.concurrent.Task;
@@ -36,11 +39,15 @@ public class SalasController
     private GameSummary juegoSeleccionado;
     private Task<List<RoomSummary>> consultaActual;
     private boolean operando;
+    private Timeline relojUdp;
 
     // Configura las columnas de la tabla.
     @FXML
     private void initialize()
     {
+        estadoConexion.sceneProperty().addListener((obs, anterior, nueva) -> {
+            if (nueva == null) detenerIndicador();
+        });
         columnaSala.setCellValueFactory(dato -> new ReadOnlyStringWrapper(
             dato.getValue().getRoomId().toString()));
         columnaVersion.setCellValueFactory(dato -> new ReadOnlyStringWrapper(
@@ -205,6 +212,7 @@ public class SalasController
             tablaSalas.getItems().clear();
             estadoConexion.setText((sala == null ? "Sala creada: " : "Ingreso correcto: ") + tarea.getValue()
                 + ". Estado inicial recibido. Volver al catalogo para salir.");
+            iniciarIndicador();
         });
         tarea.setOnFailed(e -> {
             operando = false;
@@ -213,6 +221,25 @@ public class SalasController
                 : "Ingreso no confirmado. Si se perdio la conexion, vuelve a iniciar sesion.");
         });
         ejecutar(tarea);
+    }
+
+    private void iniciarIndicador() {
+        detenerIndicador();
+        relojUdp = new Timeline(new KeyFrame(Duration.millis(500), e -> {
+            if (operando) return;
+            SesionCliente.EstadoUdp datos = SesionCliente.estadoUdp();
+            if (datos == null) { detenerIndicador(); return; }
+            estadoConexion.setText((datos.enlazado() ? "UDP conectado" : datos.activo() ? "Esperando UDP" : "UDP no disponible")
+                + " | Estado: " + datos.secuencia() + " | Tick: " + datos.tick()
+                + " | Recibidos: " + datos.recibidos() + " | Descartados: " + datos.descartados()
+                + " | Volver al catalogo para salir.");
+        }));
+        relojUdp.setCycleCount(Timeline.INDEFINITE);
+        relojUdp.play();
+    }
+
+    private void detenerIndicador() {
+        if (relojUdp != null) { relojUdp.stop(); relojUdp = null; }
     }
 
     private void ejecutar(Task<?> tarea)
@@ -232,7 +259,7 @@ public class SalasController
             Task<Void> tarea = new Task<>() {
                 @Override protected Void call() throws IOException { SesionCliente.abandonar(); return null; }
             };
-            tarea.setOnSucceeded(e -> { operando = false; if (estadoConexion.getScene() != null) abrirCatalogo(); });
+            tarea.setOnSucceeded(e -> { operando = false; detenerIndicador(); if (estadoConexion.getScene() != null) abrirCatalogo(); });
             tarea.setOnFailed(e -> { operando = false; estadoConexion.setText("Salida no confirmada. Verifica la conexion."); });
             ejecutar(tarea);
             return;

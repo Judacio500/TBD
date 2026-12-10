@@ -18,6 +18,7 @@ public final class SesionCliente
     private final String usuario;
     private final ScheduledExecutorService reloj;
     private volatile JsonNode ingreso;
+    private volatile UdpClient udp;
 
     private SesionCliente(TlsClient cliente, String usuario)
     {
@@ -61,6 +62,7 @@ public final class SesionCliente
             catch (IOException e)
             {
                 sesion.reloj.shutdown();
+                sesion.detenerUdp();
                 try { cliente.close(); } catch (IOException ignorado) { }
                 Platform.runLater(() -> {
                     if (actual != sesion) return;
@@ -148,6 +150,16 @@ public final class SesionCliente
             try { sesion.validarIngreso(datos, juego, version, sala); }
             catch (IOException e) { sesion.cliente.close(); throw e; }
             if (actual != sesion) throw new IOException("La sesion termino.");
+            String servidor = System.getenv("YAH_SERVIDOR");
+            try {
+                sesion.udp = new UdpClient(servidor == null || servidor.isBlank()
+                    ? "127.0.0.1" : servidor.strip(), datos);
+            } catch (IOException | RuntimeException e) {
+                // La sala ya fue creada: cerrar TLS evita dejar una sala fantasma.
+                sesion.cliente.close();
+                throw new IOException("No se pudo iniciar UDP.", e);
+            }
+            if (actual != sesion) { sesion.detenerUdp(); throw new IOException("La sesion termino."); }
             sesion.ingreso = datos;
             return leerId(datos.path("room_id"));
         }
@@ -160,7 +172,30 @@ public final class SesionCliente
             if (sesion.ingreso == null) return;
             sesion.cliente.abandonarSala(leerId(sesion.ingreso.path("room_id")));
             sesion.ingreso = null;
+            sesion.detenerUdp();
         }
+    }
+
+    private void detenerUdp() {
+        UdpClient anterior = udp;
+        udp = null;
+        if (anterior != null) anterior.close();
+    }
+
+    // Estado para mostrar en JavaFX y para el futuro adaptador IPC.
+    public record EstadoUdp(boolean enlazado, boolean activo, long secuencia, long tick, long recibidos, long descartados) {}
+    public static EstadoUdp estadoUdp() {
+        SesionCliente sesion = actual;
+        UdpClient canal = sesion == null ? null : sesion.udp;
+        if (canal == null) return null;
+        JsonNode estado = canal.ultimoEstado();
+        return new EstadoUdp(canal.enlazado(), canal.activo(), estado.path("seq").asLong(),
+            estado.path("tick").asLong(), canal.recibidos(), canal.descartados());
+    }
+    public static JsonNode ultimoEstado() {
+        SesionCliente sesion = actual;
+        UdpClient canal = sesion == null ? null : sesion.udp;
+        return canal == null ? null : canal.ultimoEstado();
     }
 
     // Separa la sesion en el hilo JavaFX y cierra en segundo plano.
@@ -170,6 +205,7 @@ public final class SesionCliente
         actual = null;
         if (sesion == null) return CompletableFuture.completedFuture(null);
         sesion.reloj.shutdown();
+        sesion.detenerUdp();
         return CompletableFuture.runAsync(() -> {
             try { sesion.cliente.cerrarSesion(); }
             catch (IOException e) { throw new CompletionException(e); }
