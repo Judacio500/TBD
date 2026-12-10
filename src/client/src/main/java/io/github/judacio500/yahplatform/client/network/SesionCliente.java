@@ -128,6 +128,15 @@ public final class SesionCliente
         return sesion;
     }
 
+    // Obtiene el manifest sin enviar credenciales por el canal publico.
+    public static JsonNode solicitarManifest(UUID juego, String version) throws IOException
+    {
+        SesionCliente sesion = exigirSesion();
+        JsonNode manifest = sesion.cliente.solicitarManifest(juego, version);
+        if (actual != sesion) throw new IOException("La sesion termino.");
+        return manifest;
+    }
+
     public static UUID salaActual()
     {
         SesionCliente sesion = actual;

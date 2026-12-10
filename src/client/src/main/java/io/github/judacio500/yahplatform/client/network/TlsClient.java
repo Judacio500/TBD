@@ -146,6 +146,17 @@ public final class TlsClient implements AutoCloseable
     }
 
     // Solicitudes de sala: la sesion permanece en el mismo canal seguro.
+    // Solicita el manifest aprobado por el servidor en la conexion autenticada.
+    public synchronized JsonNode solicitarManifest(UUID juego, String version) throws IOException
+    {
+        if (juego == null || juego.version() != 4 || version == null || version.isBlank())
+            throw new IllegalArgumentException("Juego invalido.");
+        JsonNode respuesta = solicitar("game_manifest", "manifest", mapper.createObjectNode()
+            .put("game_id", juego.toString()).put("game_version", version));
+        if (!respuesta.path("manifest").isObject()) throw new IOException("Manifest invalido.");
+        return respuesta.get("manifest");
+    }
+
     public synchronized JsonNode crearSala(UUID juego, String version) throws IOException
     {
         if (juego == null || juego.version() != 4 || version == null || version.isBlank())

@@ -1,119 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
-
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-
-<BorderPane xmlns="http://javafx.com/javafx/21"
-            xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="io.github.judacio500.yahplatform.client.controllers.SalasController"
-            styleClass="fondo">
-
-    <!-- barra superior de la plataforma -->
-    <top>
-        <HBox alignment="CENTER_LEFT"
-              spacing="20"
-              styleClass="barra-superior">
-
-            <Label text="YAH PLATFORM"
-                   styleClass="titulo"/>
-
-            <Region HBox.hgrow="ALWAYS"/>
-
-            <Button text="Volver al catálogo"
-                    onAction="#volverCatalogo"/>
-
-        </HBox>
-    </top>
-
-    <!-- informacion del videojuego seleccionado -->
-    <center>
-        <VBox spacing="15"
-              styleClass="contenido-catalogo">
-
-            <Label fx:id="nombreJuego"
-                   styleClass="encabezado"/>
-
-            <Label fx:id="versionJuego"
-                   styleClass="subtitulo"/>
-
-            <Label fx:id="descripcionJuego"
-                   wrapText="true"
-                   styleClass="descripcion-juego"/>
-
-            <Separator/>
-
-            <HBox alignment="CENTER_LEFT"
-                  spacing="15">
-
-                <Label text="Salas disponibles"
-                       styleClass="encabezado"/>
-
-                <Region HBox.hgrow="ALWAYS"/>
-
-                <Button text="Crear sala"
-                        onAction="#crearSala"
-                        styleClass="boton-principal"/>
-
-            </HBox>
-
-            <!-- tabla de salas disponibles -->
-            <TableView fx:id="tablaSalas"
-                       VBox.vgrow="ALWAYS"
-                       styleClass="tabla-salas">
-
-                <columns>
-
-                    <TableColumn fx:id="columnaSala"
-                                 text="Identificador de sala"
-                                 prefWidth="300"/>
-
-                    <TableColumn fx:id="columnaVersion"
-                                 text="Versión"
-                                 prefWidth="100"/>
-
-                    <TableColumn fx:id="columnaJugadores"
-                                 text="Jugadores"
-                                 prefWidth="100"/>
-
-                    <TableColumn fx:id="columnaEstado"
-                                 text="Estado"
-                                 prefWidth="120"/>
-
-                </columns>
-
-                <placeholder>
-                    <Label text="No hay salas disponibles"/>
-                </placeholder>
-
-            </TableView>
-
-            <!-- acciones disponibles para el jugador -->
-            <HBox alignment="CENTER_RIGHT"
-                  spacing="15">
-
-                <Button text="Actualizar salas"
-                        onAction="#actualizarSalas"/>
-
-                <Button text="Unirse a sala"
-                        onAction="#unirseSala"
-                        styleClass="boton-principal"/>
-
-            </HBox>
-
-        </VBox>
-    </center>
-
-    <!-- estado de la conexion -->
-    <bottom>
-        <HBox alignment="CENTER_LEFT"
-              styleClass="barra-inferior">
-
-            <Label fx:id="estadoConexion"
-                   text="Servidor no conectado"
-                   wrapText="true"
-                   styleClass="mensaje"/>
-
-        </HBox>
-    </bottom>
-
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+ fx:controller="io.github.judacio500.yahplatform.client.controllers.SalasController" styleClass="fondo">
+ <top><HBox alignment="CENTER_LEFT" spacing="20" styleClass="barra-superior">
+  <Label text="YAH PLATFORM" styleClass="titulo"/><Region HBox.hgrow="ALWAYS"/>
+  <Button text="Volver al catálogo" onAction="#volverCatalogo"/>
+ </HBox></top>
+ <center><VBox spacing="15" styleClass="contenido-catalogo">
+  <Label fx:id="nombreJuego" styleClass="encabezado"/><Label fx:id="versionJuego" styleClass="subtitulo"/>
+  <Label fx:id="descripcionJuego" wrapText="true" styleClass="descripcion-juego"/>
+  <Separator/>
+  <HBox alignment="CENTER_LEFT" spacing="15">
+   <Label text="Salas disponibles" styleClass="encabezado"/><Region HBox.hgrow="ALWAYS"/>
+   <Button text="Verificar paquete" onAction="#verificarPaquete"/>
+   <Button text="Crear sala" onAction="#crearSala" styleClass="boton-principal"/>
+  </HBox>
+  <TableView fx:id="tablaSalas" VBox.vgrow="ALWAYS" styleClass="tabla-salas">
+   <columns>
+    <TableColumn fx:id="columnaSala" text="Identificador de sala" prefWidth="300"/>
+    <TableColumn fx:id="columnaVersion" text="Versión" prefWidth="100"/>
+    <TableColumn fx:id="columnaJugadores" text="Jugadores" prefWidth="100"/>
+    <TableColumn fx:id="columnaEstado" text="Estado" prefWidth="120"/>
+   </columns><placeholder><Label text="No hay salas disponibles"/></placeholder>
+  </TableView>
+  <HBox alignment="CENTER_RIGHT" spacing="15">
+   <Button text="Actualizar salas" onAction="#actualizarSalas"/>
+   <Button text="Unirse a sala" onAction="#unirseSala" styleClass="boton-principal"/>
+  </HBox>
+ </VBox></center>
+ <bottom><HBox alignment="CENTER_LEFT" styleClass="barra-inferior">
+  <Label fx:id="estadoConexion" text="Servidor no conectado" wrapText="true" styleClass="mensaje"/>
+ </HBox></bottom>
 </BorderPane>

@@ -174,6 +174,29 @@ public class SalasController
         cargarSalas();
     }
 
+    @FXML
+    private void verificarPaquete()
+    {
+        if (operando || consultaActual != null || juegoSeleccionado == null || SesionCliente.salaActual() != null) return;
+        if (SesionCliente.usuario() == null) { estadoConexion.setText("Inicia sesion primero."); return; }
+        GameSummary juego = juegoSeleccionado;
+        operando = true;
+        estadoConexion.setText("Verificando manifest y SHA-256...");
+        Task<io.github.judacio500.yahplatform.client.network.PaqueteJuego.Verificado> tarea = new Task<>() {
+            @Override protected io.github.judacio500.yahplatform.client.network.PaqueteJuego.Verificado call() throws IOException {
+                String base = System.getenv("YAH_PAQUETES");
+                if (base == null || base.isBlank()) base = "paquetes";
+                JsonNode manifest = SesionCliente.solicitarManifest(juego.getGameId(), juego.getGameVersion());
+                return io.github.judacio500.yahplatform.client.network.PaqueteJuego.verificar(
+                    java.nio.file.Path.of(base), juego.getGameId(), juego.getGameVersion(), manifest);
+            }
+        };
+        tarea.setOnSucceeded(e -> { operando = false; estadoConexion.setText("Paquete local verificado: manifest, rutas y SHA-256 correctos. No ejecutado."); });
+        tarea.setOnFailed(e -> { operando = false; Throwable error = tarea.getException();
+            estadoConexion.setText("Paquete no verificado: " + (error instanceof java.nio.file.NoSuchFileException ? "Falta el paquete local o sus recursos." : error instanceof IOException ? error.getMessage() : "Configuracion invalida.")); });
+        ejecutar(tarea);
+    }
+
     // Las operaciones de escritura requieren una sesion TLS autenticada.
     @FXML
     private void crearSala()
