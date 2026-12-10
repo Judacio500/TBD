@@ -6,6 +6,8 @@ import javafx.scene.layout.*;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.concurrent.Task;
+import javafx.application.Platform;
+import io.github.judacio500.yahplatform.client.network.SesionCliente;
 import javafx.stage.Stage;
 
 import java.util.UUID;
@@ -25,10 +27,13 @@ public class CatalogoController
     @FXML private FlowPane contenedorJuegos;
 
     private boolean cargando = false;
+    private boolean cerrando = false;
 
     @FXML
     private void initialize()
     {
+        String usuario = SesionCliente.usuario();
+        nombreUsuario.setText(usuario == null ? "Modo de prueba" : usuario);
         cargarCatalogo();
     }
 
@@ -81,7 +86,7 @@ public class CatalogoController
     // Ejecuta la consulta fuera del hilo grafico para no congelar JavaFX.
     private void cargarCatalogo()
     {
-        if (cargando) return;
+        if (cargando || cerrando) return;
         cargando = true;
         contenedorJuegos.getChildren().clear();
         estadoConexion.setText("Consultando catalogo...");
@@ -100,6 +105,7 @@ public class CatalogoController
         // JavaFX ejecuta estos manejadores en el hilo de la interfaz.
         tarea.setOnSucceeded(evento -> {
             cargando = false;
+            if (cerrando) return;
             List<GameSummary> juegos = tarea.getValue();
             mostrarJuegos(juegos);
             estadoConexion.setText(juegos.isEmpty()
@@ -109,6 +115,7 @@ public class CatalogoController
 
         tarea.setOnFailed(evento -> {
             cargando = false;
+            if (cerrando) return;
             contenedorJuegos.getChildren().clear();
             estadoConexion.setText("No se pudo consultar el catalogo. Verifica el servidor TCP.");
         });
@@ -158,6 +165,7 @@ public class CatalogoController
 
     private void seleccionarJuego(GameSummary juego)
     {
+        if (cerrando) return;
         Stage ventana = (Stage) estadoConexion.getScene().getWindow();
         try
         {
@@ -179,14 +187,24 @@ public class CatalogoController
     @FXML
     private void cerrarSesion()
     {
+        if (cerrando) return;
+        cerrando = true;
         Stage ventana = (Stage) estadoConexion.getScene().getWindow();
-        try
-        {
-            LauncherApp.mostrarVista(ventana, "/views/auth.fxml");
-        }
-        catch (IOException e)
-        {
-            estadoConexion.setText("No se pudo cargar el inicio de sesion.");
-        }
+        estadoConexion.setText("Cerrando sesion...");
+        contenedorJuegos.getChildren().clear();
+        SesionCliente.cerrar().whenComplete((resultado, error) -> Platform.runLater(() -> {
+            if (!ventana.isShowing()) return;
+            try { LauncherApp.mostrarVista(ventana, "/views/auth.fxml"); }
+            catch (IOException e) {
+                cerrando = false;
+                estadoConexion.setText("No se pudo abrir el inicio de sesion.");
+            }
+            if (error != null) {
+                Alert aviso = new Alert(Alert.AlertType.WARNING,
+                    "Conexion local cerrada; el servidor no confirmo el cierre de sesion.");
+                aviso.initOwner(ventana);
+                aviso.show();
+            }
+        }));
     }
 }
