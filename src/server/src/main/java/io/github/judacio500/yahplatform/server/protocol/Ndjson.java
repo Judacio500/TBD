@@ -12,6 +12,16 @@ public final class Ndjson
 
     private Ndjson() {}
 
+    public static final class FrameException extends IOException
+    {
+        public final String code;
+        public FrameException(String code, String message)
+        {
+            super(message);
+            this.code = code;
+        }
+    }
+
     public static String read(InputStream in) throws IOException
     {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream(4096);
@@ -24,16 +34,20 @@ public final class Ndjson
                 {
                     return null;
                 }
-                throw new EOFException("Incomplete NDJSON frame");
+                throw new FrameException("BAD_JSON", "Incomplete NDJSON frame");
             }
             if(b == '\n')
             {
                 break;
             }
-            if(b == 0 || buffer.size() >= MAX_BYTES + 1 ||
+            if(b == 0)
+            {
+                throw new FrameException("BAD_JSON", "NUL in frame");
+            }
+            if(buffer.size() >= MAX_BYTES + 1 ||
                (buffer.size() == MAX_BYTES && b != '\r'))
             {
-                throw new IOException("Invalid or oversized NDJSON frame");
+                throw new FrameException("FRAME_TOO_LARGE", "NDJSON frame exceeds 1 MiB");
             }
             buffer.write(b);
         }
@@ -46,12 +60,16 @@ public final class Ndjson
         if(n == 0 || n > MAX_BYTES || (n >= 3 && (bytes[0] & 255) == 239 &&
            (bytes[1] & 255) == 187 && (bytes[2] & 255) == 191))
         {
-            throw new IOException("Empty, oversized or BOM-prefixed frame");
+            throw new FrameException(n > MAX_BYTES ? "FRAME_TOO_LARGE" : "BAD_JSON", "Invalid NDJSON frame");
         }
-        return StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes, 0, n)).toString();
+        try
+        {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes, 0, n)).toString();
+        }
+        catch(java.nio.charset.CharacterCodingException e)
+        {
+            throw new FrameException("BAD_JSON", "Invalid UTF-8");
+        }
     }
 
     public static void write(OutputStream out, byte[] bytes) throws IOException

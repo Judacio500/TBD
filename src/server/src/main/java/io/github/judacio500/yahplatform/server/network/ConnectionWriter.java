@@ -17,6 +17,8 @@ public final class ConnectionWriter implements Runnable, AutoCloseable
     private int queuedBytes;
     private boolean closed;
     private boolean drain;
+    private volatile long writingSince;
+    private volatile boolean writing;
 
     public ConnectionWriter(Socket socket, Consumer<IOException> onFailure)
     {
@@ -91,13 +93,38 @@ public final class ConnectionWriter implements Runnable, AutoCloseable
     @Override
     public void run()
     {
+        Thread watchdog = Thread.startVirtualThread(() ->
+        {
+            try
+            {
+                while(!Thread.currentThread().isInterrupted())
+                {
+                    Thread.sleep(250);
+                    if(writing && System.nanoTime() - writingSince >= 5_000_000_000L)
+                    {
+                        close();
+                        return;
+                    }
+                }
+            }
+            catch(InterruptedException ignored) {}
+        });
         try
         {
             OutputStream out = new BufferedOutputStream(socket.getOutputStream());
             byte[] frame;
             while((frame = take()) != null)
             {
-                Ndjson.write(out, frame);
+                writingSince = System.nanoTime();
+                writing = true;
+                try
+                {
+                    Ndjson.write(out, frame);
+                }
+                finally
+                {
+                    writing = false;
+                }
             }
         }
         catch(IOException e)
@@ -110,6 +137,7 @@ public final class ConnectionWriter implements Runnable, AutoCloseable
         }
         finally
         {
+            watchdog.interrupt();
             close();
         }
     }
