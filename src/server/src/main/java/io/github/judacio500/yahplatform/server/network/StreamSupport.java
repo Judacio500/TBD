@@ -1,6 +1,7 @@
 package io.github.judacio500.yahplatform.server.network;
 
 import io.github.judacio500.yahplatform.server.protocol.*;
+import io.github.judacio500.yahplatform.server.protocol.ProtocolException;
 import io.github.judacio500.yahplatform.sdk.EngineException;
 import java.io.*;
 import java.net.*;
