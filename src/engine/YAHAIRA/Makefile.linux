@@ -1,0 +1,44 @@
+CC ?= gcc
+CFLAGS ?= -O2
+CPPFLAGS += -Isrc
+CFLAGS += -std=c11 -Wall -Wextra
+CORE := src/api/core/yah_hash.c src/api/core/yah_types.c src/api/io/yah_json.c src/api/ecs/yah_vtable.c src/api/gameloop/gameloop.c src/api/actions/yah_actions.c src/api/physics/yah_physics.c src/api/game/yah_game.c
+GL := src/graphics/renderer/yah_renderer_gl.c
+HEADERS := $(wildcard src/*.h src/api/*/*.h src/graphics/*/*.h)
+.PHONY: all test run gl demo demo3d bench clean
+all: build/libyah.so build/test_1
+build:
+	mkdir -p "$@"
+build/libyah.so: $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $(CORE) $(LDFLAGS) -lm -o "$@"
+build/test_1: apps/test_1/test_1.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+build/test_core: tests/test_core.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+build/test_renderer: tests/test_renderer.c $(CORE) $(GL) $(HEADERS) tests/mock/GL/gl.h | build
+	$(CC) -DYAH_TEST_GL -Itests/mock $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(GL) $(LDFLAGS) -lm -o "$@"
+build/test_mvp: tests/test_mvp.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+test: build/test_core build/test_renderer build/test_mvp
+	./build/test_core
+	./build/test_renderer
+	./build/test_mvp
+run: build/test_1
+	./build/test_1 apps/test_1/test.json
+gl: build/libyah_gl.so
+build/libyah_gl.so: $(CORE) $(GL) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $(CORE) $(GL) $(LDFLAGS) -lGL -lm -o "$@"
+build/test_1_gl: apps/test_1/test_1.c $(CORE) $(GL) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DYAH_OPENGL_DEMO $< $(CORE) $(GL) $(LDFLAGS) -lglut -lGL -lm -o "$@"
+demo: build/test_1_gl
+	./build/test_1_gl
+build/test_3d: apps/test_3d/test_3d.c $(CORE) $(GL) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(GL) $(LDFLAGS) -lglut -lGL -lm -o "$@"
+demo3d: build/test_3d
+	./build/test_3d
+build/bench_dict: tests/bench_dict.c $(CORE) $(HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(CORE) $(LDFLAGS) -lm -o "$@"
+bench: build/bench_dict
+	./build/bench_dict
+clean:
+	rm -rf build

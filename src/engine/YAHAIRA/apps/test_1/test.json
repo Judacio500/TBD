@@ -1,0 +1,159 @@
+{
+    "player": {
+        "x": -5.0,
+        "y": -2.0,
+        "size": 1.2,
+        "radius": 0.6,
+        "vx": 0.0,
+        "vy": 0.0,
+        "action": "move_2d",
+        "render_type": "quad",
+        "color": [
+            0.2,
+            0.75,
+            1,
+            1
+        ],
+        "collider": "aabb",
+        "body": "dynamic",
+        "on_enter": "contact_status",
+        "on_exit": "contact_status",
+        "collision_layer": 1,
+        "collision_mask": 6
+    },
+    "box": {
+        "x": 0.0,
+        "y": -2.0,
+        "size": 1.8,
+        "render_type": "quad",
+        "color": [
+            0.25,
+            0.9,
+            0.35,
+            1
+        ],
+        "collider": "aabb",
+        "collision_layer": 2
+    },
+    "circle": {
+        "x": 5.0,
+        "y": -2.0,
+        "radius": 1.1,
+        "segments": 48,
+        "render_type": "circle",
+        "color": [
+            1,
+            0.35,
+            0.2,
+            1
+        ],
+        "collider": "circle",
+        "trigger": true,
+        "collision_layer": 4
+    },
+    "mesh": {
+        "x": 0.0,
+        "y": 2.0,
+        "angle": 0.0,
+        "rot_speed": 90.0,
+        "action": [
+            "rotate"
+        ],
+        "render_type": "mesh",
+        "wireframe": 1,
+        "color": [
+            1,
+            0.85,
+            0.25,
+            1
+        ],
+        "vertices": [
+            [
+                0,
+                1.2,
+                0,
+                1
+            ],
+            [
+                -1,
+                -0.8,
+                0,
+                1
+            ],
+            [
+                1,
+                -0.8,
+                0,
+                1
+            ]
+        ]
+    },
+    "fade": {
+        "x": 5.0,
+        "y": 2.0,
+        "radius": 0.9,
+        "segments": 48,
+        "action": "fade_color",
+        "fade_speed": 0.5,
+        "render_type": "circle",
+        "color": [
+            0.85,
+            0.4,
+            1,
+            1
+        ]
+    },
+    "follower": {
+        "x": -5.0,
+        "y": 2.0,
+        "size": 0.9,
+        "speed": 2.5,
+        "action": "follow_player",
+        "render_type": "diamond",
+        "color": [
+            1,
+            0.65,
+            0.15,
+            1
+        ],
+        "target": "player",
+        "stop_distance": 1.4
+    },
+    "paused": false,
+    "left_wall": {
+        "x": -7.6,
+        "y": 0,
+        "width": 1.0,
+        "height": 10.0,
+        "collider": "aabb",
+        "collision_layer": 2,
+        "visible": false
+    },
+    "right_wall": {
+        "x": 7.6,
+        "y": 0,
+        "width": 1.0,
+        "height": 10.0,
+        "collider": "aabb",
+        "collision_layer": 2,
+        "visible": false
+    },
+    "top_wall": {
+        "x": 0,
+        "y": 4.6,
+        "width": 16.0,
+        "height": 1.0,
+        "collider": "aabb",
+        "collision_layer": 2,
+        "visible": false
+    },
+    "bottom_wall": {
+        "x": 0,
+        "y": -4.6,
+        "width": 16.0,
+        "height": 1.0,
+        "collider": "aabb",
+        "collision_layer": 2,
+        "visible": false
+    }
+}

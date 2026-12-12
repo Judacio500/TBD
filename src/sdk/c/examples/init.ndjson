@@ -1,0 +1,1 @@
+{"version":1,"type":"init","id":"r1","payload":{"room_id":"00000000-0000-4000-8000-000000000001","game_id":"00000000-0000-4000-8000-000000000002","game_version":"1.0.0","world_id":"00000000-0000-4000-8000-000000000003","tick_rate":60,"snapshot_rate":20,"scene":{"player":{"x":0.0,"y":0.0,"vx":2.0,"vy":0.0,"action":"move_2d"}}}}

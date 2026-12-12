@@ -78,3 +78,6 @@ venv/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local server architecture notes
+/src/server/ARCHITECTURE.md
