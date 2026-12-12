@@ -1,0 +1,29 @@
+# Independent build: does not replace the authoritative server Makefile.
+CC = gcc
+ENGINE ?= ../../engine/YAHAIRA
+CJSON_CFLAGS ?= $(shell pkg-config --cflags libcjson)
+CJSON_LIBS ?= $(shell pkg-config --libs libcjson)
+CPPFLAGS += -Iinclude -I$(ENGINE)/src $(CJSON_CFLAGS)
+CFLAGS ?= -O2 -g
+CFLAGS += -std=c11 -Wall -Wextra -Werror -pthread
+LDLIBS += $(CJSON_LIBS) -lm -pthread
+ifeq ($(OS),Windows_NT)
+EXE = .exe
+GL_LIBS ?= -lfreeglut -lopengl32 -lglu32
+else
+GL_LIBS ?= -lglut -lGL -lGLU
+endif
+VIEW_SDK = src/view_adapter.c src/ipc.c src/json_utils.c src/async.c $(ENGINE)/src/api/core/yah_types.c $(ENGINE)/src/api/core/yah_hash.c
+VIEW_HEADERS = $(wildcard include/*.h $(ENGINE)/src/api/core/*.h)
+PYTHON ?= python
+.PHONY: all check demo
+all: build/view-fixture$(EXE)
+build:
+	mkdir -p build
+build/view-fixture$(EXE): tests/view_fixture.c $(VIEW_SDK) $(VIEW_HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(VIEW_SDK) $(LDFLAGS) $(LDLIBS) -o $@
+check: build/view-fixture$(EXE)
+	$(PYTHON) tests/test_view.py $<
+demo: build/game_client$(EXE)
+build/game_client$(EXE): examples/demo_view.c $(VIEW_SDK) $(VIEW_HEADERS) | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(VIEW_SDK) $(LDFLAGS) $(LDLIBS) $(GL_LIBS) -o $@
