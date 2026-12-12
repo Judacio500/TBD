@@ -63,9 +63,15 @@ public final class RoomEngine implements AutoCloseable
     }
 
     /** Explicit argv, never a shell command. Directory can contain game assets. */
-    public static RoomEngine start(List<String> command, Path directory, RoomConfig config,
-                                   RoomListener listener)
+    public static RoomEngine start(List<String> command, Path directory, RoomConfig config, RoomListener listener)
     {
+        return start(command, directory, config, listener, engine -> {});
+    }
+
+    /** Register process ownership before initialization; the callback must not block. */
+    public static RoomEngine start(List<String> command, Path directory, RoomConfig config, RoomListener listener, java.util.function.Consumer<RoomEngine> onSpawn)
+    {
+        Objects.requireNonNull(onSpawn);
         Objects.requireNonNull(config);
         Objects.requireNonNull(listener);
         // Validate the outbound init before creating a process.
@@ -79,9 +85,10 @@ public final class RoomEngine implements AutoCloseable
             }
             Process child = builder.start();
             RoomEngine room = new RoomEngine(child, config.roomId(), listener);
-            room.launchWorkers();
             try
             {
+                onSpawn.accept(room);
+                room.launchWorkers();
                 room.request("init", "ready", null, config.payload(), 10_000);
                 synchronized(room.outLock)
                 {
@@ -104,6 +111,24 @@ public final class RoomEngine implements AutoCloseable
         {
             throw new EngineException("ENGINE_FAILED", "Could not launch C process", e);
         }
+    }
+
+    public boolean awaitTermination(long timeoutMillis)
+    {
+        try
+        {
+            return process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch(InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            return !process.isAlive();
+        }
+    }
+
+    public boolean hasFailed()
+    {
+        return state == State.FAILED;
     }
 
     public UUID roomId() { return roomId; }
