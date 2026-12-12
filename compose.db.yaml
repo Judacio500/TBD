@@ -1,0 +1,52 @@
+name: yah-local-db
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: yah_platform
+      POSTGRES_PASSWORD: ${PG_ROOT_PASSWORD:?Generate local credentials first}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      PG_SERVER_PASSWORD: ${PG_SERVER_PASSWORD:?Generate local credentials first}
+      PG_ADMIN_PASSWORD: ${PG_ADMIN_PASSWORD:?Generate local credentials first}
+      PG_READONLY_PASSWORD: ${PG_READONLY_PASSWORD:?Generate local credentials first}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgresql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./scripts/postgresql/02_roles.sql:/docker-entrypoint-initdb.d/02_roles.sql:ro
+      - ./scripts/docker/03_pg_passwords.sql:/docker-entrypoint-initdb.d/03_pg_passwords.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$PG_SERVER_PASSWORD\" psql -h 127.0.0.1 -U yah_server -d yah_platform -v ON_ERROR_STOP=1 -Atqc 'SELECT 1 FROM users LIMIT 0' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Generate local credentials first}
+      MONGO_INITDB_DATABASE: yah_platform
+      MONGO_SERVER_PASSWORD: ${MONGO_SERVER_PASSWORD:?Generate local credentials first}
+      MONGO_ADMIN_PASSWORD: ${MONGO_ADMIN_PASSWORD:?Generate local credentials first}
+      MONGO_READONLY_PASSWORD: ${MONGO_READONLY_PASSWORD:?Generate local credentials first}
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo_data:/data/db
+      - ./scripts/mongodb/01_schema.js:/docker-entrypoint-initdb.d/01_schema.js:ro
+      - ./scripts/mongodb/02_roles.js:/docker-entrypoint-initdb.d/02_roles.js:ro
+      - ./scripts/docker/03_mongo_users.js:/docker-entrypoint-initdb.d/03_mongo_users.js:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --host 127.0.0.1 --username yah_server --password \"$$MONGO_SERVER_PASSWORD\" --authenticationDatabase yah_platform yah_platform --eval 'quit(db.worlds.findOne() === undefined ? 1 : 0)' >/dev/null"]
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 40s
+volumes:
+  postgres_data:
+  mongo_data:

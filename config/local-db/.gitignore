@@ -1,0 +1,3 @@
+# Local credentials and any generated files. Keep only this ignore file.
+*
+!.gitignore
