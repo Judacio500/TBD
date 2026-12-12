@@ -48,6 +48,10 @@ public final class DatabaseRepositories implements AutoCloseable
         }
         catch(SQLException | RuntimeException e)
         {
+            if(e instanceof SQLException sqlError)
+            {
+                System.err.println("[SQL] Startup SQLSTATE: " + sqlError.getSQLState());
+            }
             if(mongo != null) mongo.close();
             if(lease != null) try { lease.close(); } catch(SQLException ignored) {}
             // Do not print connection URIs or passwords in startup logs.
