@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<BorderPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="io.github.judacio500.yahplatform.client.controllers.CatalogoController"
+            styleClass="fondo">
+
+    <!-- barra superior de la plataforma -->
+    <top>
+        <HBox alignment="CENTER_LEFT"
+              spacing="20"
+              styleClass="barra-superior">
+
+            <Label text="YAH PLATFORM"
+                   styleClass="titulo"/>
+
+            <Region HBox.hgrow="ALWAYS"/>
+
+            <Label fx:id="nombreUsuario"
+                   text="Modo de prueba"
+                   styleClass="subtitulo"/>
+
+            <Button text="Cerrar sesión"
+                    onAction="#cerrarSesion"/>
+
+        </HBox>
+    </top>
+
+    <!-- contenido principal del catalogo -->
+    <center>
+        <VBox spacing="20"
+              styleClass="contenido-catalogo">
+
+            <Label text="Explora nuestros videojuegos"
+                   styleClass="encabezado"/>
+
+            <Label text="Selecciona un videojuego para comenzar"
+                   styleClass="subtitulo"/>
+
+            <!-- permite desplazarse por el catalogo -->
+            <ScrollPane fitToWidth="true"
+                        VBox.vgrow="ALWAYS"
+                        styleClass="scroll-catalogo">
+
+                <content>
+                    <FlowPane fx:id="contenedorJuegos"
+                              hgap="20"
+                              vgap="20"
+                              prefWrapLength="800"/>
+                </content>
+
+            </ScrollPane>
+
+        </VBox>
+    </center>
+
+    <!-- estado de la conexion con el servidor -->
+    <bottom>
+        <HBox alignment="CENTER_LEFT"
+              spacing="15"
+              styleClass="barra-inferior">
+
+            <Label fx:id="estadoConexion"
+                   text="Servidor no conectado"
+                   styleClass="mensaje"/>
+
+            <Region HBox.hgrow="ALWAYS"/>
+
+            <Button text="Actualizar catálogo"
+                    onAction="#actualizarCatalogo"/>
+
+        </HBox>
+    </bottom>
+
+</BorderPane>

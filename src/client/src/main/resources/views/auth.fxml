@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<StackPane xmlns="http://javafx.com/javafx/21"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.judacio500.yahplatform.client.controllers.AuthController"
+           styleClass="fondo">
+
+    <!-- contenedor del formulario -->
+    <VBox alignment="CENTER"
+          spacing="16"
+          maxWidth="350">
+
+        <!-- encabezado de la aplicacion -->
+        <Label text="YAH PLATFORM"
+               styleClass="titulo"/>
+
+        <Label text="Tu próxima aventura comienza aquí"
+               styleClass="subtitulo"/>
+
+        <Label fx:id="encabezado"
+               text="Iniciar sesión"
+               styleClass="encabezado"/>
+
+        <!-- campos para introducir los datos -->
+        <TextField fx:id="usuario"
+                   promptText="Nombre de usuario"/>
+
+        <PasswordField fx:id="contrasena"
+                       promptText="Contraseña"/>
+
+        <!-- confirmacion para el registro -->
+        <PasswordField fx:id="confirmacion"
+                       promptText="Confirmar contraseña"
+                       visible="false"
+                       managed="false"/>
+
+        <!-- boton para iniciar sesion o registrarse -->
+        <Button fx:id="accion"
+                text="Iniciar sesión"
+                onAction="#procesarFormulario"
+                maxWidth="Infinity"
+                styleClass="boton-principal"/>
+
+        <!-- boton para cambiar de formulario -->
+        <Button fx:id="cambiar"
+                text="Crear una cuenta"
+                onAction="#cambiarFormulario"
+                maxWidth="Infinity"/>
+
+        <!-- muestra mensajes al usuario -->
+        <Label fx:id="mensaje"
+               text="Servidor no conectado"
+               wrapText="true"
+               styleClass="mensaje"/>
+
+    </VBox>
+
+</StackPane>

@@ -1,0 +1,246 @@
+
+/* fondo de la aplicacion */
+.fondo
+{
+    -fx-background-color: #111827;
+    -fx-padding: 35px;
+}
+
+/* titulo principal */
+.titulo
+{
+    -fx-font-size: 32px;
+    -fx-font-weight: bold;
+    -fx-text-fill: white;
+}
+
+/* subtitulo de la aplicacion */
+.subtitulo
+{
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 13px;
+}
+
+/* encabezado del formulario */
+.encabezado
+{
+    -fx-font-size: 22px;
+    -fx-text-fill: white;
+}
+
+/* campos para introducir los datos */
+.text-field
+{
+    -fx-background-color: #1e293b;
+    -fx-text-fill: white;
+    -fx-prompt-text-fill: #94a3b8;
+    -fx-padding: 12px;
+    -fx-background-radius: 7px;
+    -fx-border-radius: 7px;
+    -fx-border-color: #334155;
+}
+
+/* cambia el borde al seleccionar un campo */
+.text-field:focused
+{
+    -fx-border-color: #60a5fa;
+}
+
+/* estilo general de los botones */
+.button
+{
+    -fx-background-color: #334155;
+    -fx-text-fill: white;
+    -fx-padding: 12px;
+    -fx-background-radius: 7px;
+    -fx-cursor: hand;
+}
+
+/* boton de inicio de sesion y registro */
+.boton-principal
+{
+    -fx-background-color: #365fd1;
+}
+
+/* cambia el color al pasar el cursor */
+.boton-principal:hover
+{
+    -fx-background-color: #4775e8;
+}
+
+/* mensajes informativos y de validacion */
+.mensaje
+{
+    -fx-text-fill: #fbbf24;
+    -fx-font-size: 12px;
+}
+
+
+/* ESTILOS DEL CATALOGO DE VIDEOJUEGOS */
+
+/* barra superior de la plataforma */
+.barra-superior
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 10;
+    -fx-padding: 15 20 15 20;
+}
+
+/* contenido principal del catalogo */
+.contenido-catalogo
+{
+    -fx-padding: 25 0 25 0;
+}
+
+/* panel de desplazamiento */
+.scroll-catalogo
+{
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+/* fondo interno del panel de desplazamiento */
+.scroll-catalogo > .viewport
+{
+    -fx-background-color: transparent;
+}
+
+/* tarjeta de cada videojuego */
+.tarjeta-juego
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 12;
+    -fx-border-color: #334155;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+}
+
+/* efecto al pasar el cursor por la tarjeta */
+.tarjeta-juego:hover
+{
+    -fx-border-color: #365fd1;
+    -fx-background-color: #253449;
+}
+
+/* nombre del videojuego */
+.nombre-juego
+{
+    -fx-font-size: 23px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+/* descripcion del videojuego */
+.descripcion-juego
+{
+    -fx-font-size: 14px;
+    -fx-text-fill: #cbd5e1;
+}
+
+/* barra inferior de la plataforma */
+.barra-inferior
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 10;
+    -fx-padding: 15;
+}
+
+
+/* ESTILOS DE LA PANTALLA DE SALAS */
+
+/* fondo y bordes de la tabla */
+.tabla-salas
+{
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 8;
+    -fx-border-color: #334155;
+    -fx-border-radius: 8;
+    -fx-padding: 5;
+}
+
+/* fondo del encabezado */
+.tabla-salas .column-header-background
+{
+    -fx-background-color: #334155;
+}
+
+/* encabezado de cada columna */
+.tabla-salas .column-header,
+.tabla-salas .filler
+{
+    -fx-background-color: #334155;
+    -fx-border-color: #475569;
+}
+
+/* texto de los encabezados */
+.tabla-salas .column-header .label
+{
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-padding: 10;
+}
+
+/* fondo de las filas */
+.tabla-salas .table-row-cell
+{
+    -fx-background-color: #1e293b;
+    -fx-border-color: transparent;
+}
+
+/* color alternado de las filas */
+.tabla-salas .table-row-cell:odd
+{
+    -fx-background-color: #253449;
+}
+
+/* texto de las celdas */
+.tabla-salas .table-cell
+{
+    -fx-text-fill: #cbd5e1;
+    -fx-alignment: CENTER;
+    -fx-border-color: transparent;
+    -fx-padding: 10;
+}
+
+/* fila seleccionada por el usuario */
+.tabla-salas .table-row-cell:selected
+{
+    -fx-background-color: #365fd1;
+}
+
+/* texto de la fila seleccionada */
+.tabla-salas .table-row-cell:selected .table-cell
+{
+    -fx-text-fill: #ffffff;
+}
+
+/* mensaje cuando no existen salas */
+.tabla-salas .placeholder .label
+{
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 16px;
+}
+
+/* barra de desplazamiento de las tablas y catalogo */
+.tabla-salas .scroll-bar,
+.scroll-catalogo .scroll-bar
+{
+    -fx-background-color: #1e293b;
+}
+
+/* control de la barra de desplazamiento */
+.tabla-salas .scroll-bar .thumb,
+.scroll-catalogo .scroll-bar .thumb
+{
+    -fx-background-color: #475569;
+    -fx-background-radius: 5;
+}
+
+/* separador de secciones */
+.separator .line
+{
+    -fx-border-color: #334155;
+    -fx-border-width: 1 0 0 0;
+}
+
+
