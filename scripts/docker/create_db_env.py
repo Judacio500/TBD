@@ -33,12 +33,12 @@ def main():
                 "@127.0.0.1:27017/yah_platform?authSource=yah_platform")
 
     def pg_dsn(role):
-        return (f"host=127.0.0.1 port=5432 dbname=yah_platform user=yah_{role.lower()} "
+        return (f"host=127.0.0.1 port=5433 dbname=yah_platform user=yah_{role.lower()} "
                 f"password={passwords[f'PG_{role}_PASSWORD']}")
 
     write_env(paths[0], passwords)
     write_env(paths[1], {
-        "YAH_PG_URL": "jdbc:postgresql://127.0.0.1:5432/yah_platform",
+        "YAH_PG_URL": "jdbc:postgresql://127.0.0.1:5433/yah_platform",
         "YAH_PG_USER": "yah_server",
         "YAH_PG_PASSWORD": passwords["PG_SERVER_PASSWORD"],
         "YAH_MONGO_URI": mongo_uri("SERVER"),
