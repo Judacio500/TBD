@@ -22,16 +22,25 @@ public final class ServerMain
 
     public static void main(String[] args) throws Exception
     {
+        if(args.length == 1 && "--db".equals(args[0]))
+        {
+            ServerConfig config = ServerConfig.defaults();
+            SSLContext tls = TlsContextFactory.create(TlsConfig.fromEnvironment());
+            try(DatabaseRepositories database = DatabaseRepositories.fromEnvironment())
+            {
+                run(config, tls, database.bundle());
+            }
+            return;
+        }
         if(args.length < 1 || !"--dev".equals(args[0]) || args.length > 2)
         {
-            throw new IllegalArgumentException("Use --dev [trusted C executable]; database mode requires real repositories");
+            throw new IllegalArgumentException("Use --dev [trusted C executable] or --db");
         }
         boolean windows = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win");
         Path executable = Path.of(args.length == 2 ? args[1] : "src/sdk/c/build/yah-sdk" + (windows ? ".exe" : "")).toAbsolutePath().normalize();
         if(!Files.isRegularFile(executable)) throw new IllegalArgumentException("Build the C executable first: " + executable);
         ServerConfig config = ServerConfig.defaults();
         SSLContext tls = TlsContextFactory.create(TlsConfig.fromEnvironment());
-        // Only the composition root changes when JDBC and Mongo repositories are ready.
         run(config, tls, DevelopmentData.create(executable));
     }
 
@@ -120,6 +129,23 @@ public final class ServerMain
                         System.err.println("[SERVER] Publication worker error: " + e.getClass().getSimpleName());
                     }
                 }, 0, 25, TimeUnit.MILLISECONDS);
+                scheduler.scheduleWithFixedDelay(() ->
+                {
+                    for(Room room : rooms.listRunning())
+                    {
+                        var snapshot = room.pendingSnapshot.get();
+                        if(snapshot == null) continue;
+                        try
+                        {
+                            persistence.execute(() ->
+                            {
+                                try { repositories.documents().saveSnapshot(snapshot); }
+                                catch(RuntimeException e) { System.err.println("[DB] Sample snapshot write failed"); }
+                            });
+                        }
+                        catch(RejectedExecutionException e) { System.err.println("[DB] Sample snapshot skipped: queue unavailable"); }
+                    }
+                }, 5, 5, TimeUnit.SECONDS);
                 scheduler.scheduleWithFixedDelay(udpDispatcher::expireDiagnosticEntries, 1, 1, TimeUnit.MINUTES);
                 System.out.printf("YAH server %s: TCP %d, TLS %d, UDP %d%n", config.serverId(), config.tcpPort(), config.tlsPort(), config.udpPort());
                 stopping.await();

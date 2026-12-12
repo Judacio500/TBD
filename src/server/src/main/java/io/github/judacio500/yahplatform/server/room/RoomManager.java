@@ -557,7 +557,22 @@ public final class RoomManager
                     JsonUtils.integer(entry, "score", Integer.MIN_VALUE, Integer.MAX_VALUE);
                 }
 
+                long finalTick = JsonUtils.integer(result, "tick", 0, JsonUtils.MAX_SEQ);
                 repositories.lifecycle().finish(room, result);
+                ObjectNode event = JsonUtils.object();
+                event.put("event_id", room.matchId.toString());
+                event.put("tick", finalTick);
+                event.put("name", "game_over");
+                event.set("data", result.deepCopy());
+                event.put("public", true);
+                try
+                {
+                    persistenceExecutor.execute(() -> cleanup(room, "Game over document", () -> repositories.documents().saveEvent(room.roomId, event)));
+                }
+                catch(RejectedExecutionException e)
+                {
+                    System.err.println("[ROOM " + room.roomId + "] Game over document queue unavailable");
+                }
             }
             catch(RuntimeException e)
             {
